@@ -30,7 +30,10 @@ type Config struct {
 	dir string
 }
 
-const vadModel = "silero-vad-v6.2-F32.gguf"
+const (
+	defaultModel = "cohere-transcribe-2.0-Q8_0.gguf"
+	vadModel     = "silero-vad-v6.2-F32.gguf"
+)
 
 func defaultConfig() Config {
 	c := Config{
@@ -46,7 +49,7 @@ func defaultConfig() Config {
 		Sounds:             true,
 		HistoryLimit:       1000,
 		UnloadAfterMinutes: 15,
-		Model:              "cohere-transcribe-2.0-Q8_0.gguf",
+		Model:              defaultModel,
 	}
 	platformDefaults(&c)
 	return c
@@ -165,14 +168,16 @@ func (c Config) validate() error {
 	return nil
 }
 
+func modelDir(dir string) string { return filepath.Join(dir, "models") }
+
 func (c Config) modelPath() string {
 	if filepath.IsAbs(c.Model) {
 		return c.Model
 	}
-	return filepath.Join(c.dir, "models", c.Model)
+	return filepath.Join(modelDir(c.dir), c.Model)
 }
 
-func (c Config) vadPath() string { return filepath.Join(c.dir, "models", vadModel) }
+func (c Config) vadPath() string { return filepath.Join(modelDir(c.dir), vadModel) }
 
 // chord is a key with modifiers, as Windows virtual-key codes.
 type chord struct {

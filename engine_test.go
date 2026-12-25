@@ -15,6 +15,7 @@ func TestMain(m *testing.M) {
 		fakeWorker(os.Args[5], os.Args[3])
 		return
 	}
+	_ = os.Setenv("VOICE2TEXT_ENGINE", "unused") // the fake worker needs none
 	os.Exit(m.Run())
 }
 

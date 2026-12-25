@@ -100,7 +100,7 @@ func TestSettingsPageNeedsToken(t *testing.T) {
 	if s.settings.Get().Mode != "toggle" {
 		t.Error("a request without the token changed the settings")
 	}
-	for _, page := range []string{"settings.html", "history.html", "common.js", "history.js", "settings.css"} {
+	for _, page := range []string{"settings.html", "history.html", "setup.html", "setup.js", "common.js", "history.js", "settings.css"} {
 		w := httptest.NewRecorder()
 		s.handler().ServeHTTP(w, httptest.NewRequest("GET", "/"+page, nil))
 		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "secret") {

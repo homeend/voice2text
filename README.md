@@ -6,26 +6,25 @@ Works on Windows and on Ubuntu.
 
 ## Set up on Windows
 
-You need Go, but no C compiler.
+Download [voice2text.exe](https://github.com/homeend/voice2text/releases/latest/download/voice2text.exe),
+put it where it can stay, and start it. A window opens and downloads the speech model (2.4 GB,
+once). Nothing else needs to be installed.
 
-    powershell -ExecutionPolicy Bypass -File setup.ps1
-
-This builds `dist\voice2text.exe` and gets the speech engine and models (2.2 GB, reused from
-T3 Code if you have it). Then start `dist\voice2text.exe`.
+Windows may warn about an unknown publisher, because the program is not signed: choose
+**More info**, then **Run anyway**.
 
 To start it with Windows, press Win+R, open `shell:startup` and put a shortcut to it there.
 
 ## Set up on Ubuntu
 
-On Windows, run `package-linux.ps1`. Copy `dist\voice2text-linux.tar.gz` to the Ubuntu computer
-(64-bit Intel or AMD), then run there:
+For Ubuntu 22.04 or newer on a 64-bit Intel or AMD computer:
 
-    tar xf voice2text-linux.tar.gz
+    curl -L https://github.com/homeend/voice2text/releases/latest/download/voice2text-linux.tar.gz | tar xz
     bash voice2text-linux/install.sh
 
-It asks for your password to install packages and to allow pasting. If T3 Code has the speech
-model there, it is reused; otherwise 2.2 GB are downloaded. To save the download, copy
-`cohere-transcribe-2.0-Q8_0.gguf` into the `voice2text-linux` folder first.
+It asks for your password to install packages and to allow pasting, and downloads the speech
+model (2.4 GB, once). You can also just start `voice2text-linux/voice2text`: it opens a window
+that does the same, but doesn't add the app to your programs.
 
 If something doesn't work, run `~/.local/bin/voice2text check`. It tells you what's missing.
 To remove the program, run `bash voice2text-linux/install.sh --uninstall`.
@@ -74,20 +73,35 @@ hold a key instead, choose and test the microphone, and more. Changes apply righ
 
 ## Command line
 
+    voice2text setup                  (gets what is missing, without a window)
+    voice2text version
     voice2text mics
     voice2text transcribe file.wav    (16 kHz, mono, 16-bit)
     voice2text check                  (Ubuntu only)
 
+## Build it yourself
+
+You need Go, but no C compiler. On Windows, `setup.ps1` builds `dist\voice2text.exe`, gets the
+speech model and restarts the app. `build.ps1 -System linux` builds the Linux package.
+
+GitHub builds and tests every change, then sets both downloads up on empty computers and
+transcribes a sentence there. To publish a new version:
+
+    git tag v1.2.3
+    git push origin v1.2.3
+
 ## How it works
 
 The app starts itself a second time as a worker, which loads
-[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT). If the engine runs out
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT). The engine is part of
+the program file and is unpacked next to the settings on the first start. If the engine runs out
 of GPU memory and crashes, only the worker dies, and the same recording is retried on the CPU.
 
 | File | What it does |
 |---|---|
 | `app.go` | Turns key presses into recordings, and recordings into pasted text |
 | `engine.go` | Starts, replaces and stops the worker |
+| `setup.go`, `setup_*.go` | Unpacks the engine and installs what a new computer lacks |
 | `worker.go` | Calls the engine: finds speech, splits long recordings, transcribes |
 | `history.go` | Stores past transcriptions |
 | `web.go`, `ui/` | The settings and history windows |

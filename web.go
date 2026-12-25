@@ -59,6 +59,7 @@ func (s *settings) Update(cfg Config) error {
 type webServer struct {
 	settings    *settings
 	history     *history
+	setup       *installer
 	microphones func() []string
 	listen      func(microphone string) (float64, error) // records briefly, returns the peak level
 	capture     func(context.Context) (string, error)    // waits for a shortcut
@@ -98,6 +99,11 @@ func (s *webServer) handler() http.Handler {
 			err = s.settings.Update(cfg)
 		}
 		s.sendSettings(w, err)
+	})
+	api.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) { s.sendSetup(w) })
+	api.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
+		s.setup.Start()
+		s.sendSetup(w)
 	})
 	api.HandleFunc("POST /api/capture", func(w http.ResponseWriter, r *http.Request) {
 		key, err := s.capture(r.Context())
@@ -181,6 +187,17 @@ func (s *webServer) sendSettings(w http.ResponseWriter, err error) {
 	send(w, map[string]any{
 		"settings": cfg, "labels": labels, "microphones": s.microphones(), "error": errorText(err),
 		"system": runtime.GOOS,
+	})
+}
+
+func (s *webServer) sendSetup(w http.ResponseWriter) {
+	parts, running := s.setup.Status()
+	key := ""
+	if c, err := parseChord(s.settings.Get().Hotkey); err == nil {
+		key = c.label()
+	}
+	send(w, map[string]any{
+		"parts": parts, "running": running, "ready": s.setup.Ready(), "note": setupNote(), "start_key": key,
 	})
 }
 

@@ -12,6 +12,8 @@ import (
 
 const appName = "voice2text"
 
+var version = "development build" // set by build.ps1
+
 func main() {
 	args := os.Args[1:]
 	if len(args) == 0 {
@@ -37,6 +39,19 @@ func runCommand(args []string) error {
 		return err
 	}
 	switch {
+	case args[0] == "version" && len(args) == 1:
+		fmt.Println(version)
+		return nil
+	case args[0] == "setup" && len(args) == 1:
+		cfg, err := loadConfig(dataDir())
+		if err != nil {
+			return err
+		}
+		if err := setupInTerminal(cfg, os.Stdout); err != nil {
+			return err
+		}
+		fmt.Println(setupNote())
+		return nil
 	case args[0] == "mics" && len(args) == 1:
 		for _, name := range microphones() {
 			fmt.Println(name)
@@ -60,7 +75,7 @@ func runCommand(args []string) error {
 		fmt.Println(text)
 		return nil
 	}
-	return errors.New("usage: voice2text [mics | transcribe <16 kHz mono 16-bit file.wav>]")
+	return errors.New("usage: voice2text [setup | version | mics | transcribe <16 kHz mono 16-bit file.wav>]")
 }
 
 // openLog starts a new log at each launch, so it can't grow without bound.

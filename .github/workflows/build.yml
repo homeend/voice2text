@@ -1,0 +1,116 @@
+# Tests and builds every change. A tag such as v1.2.3 also publishes the downloads:
+#   git tag v1.2.3; git push origin v1.2.3
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { system: windows, os: windows-latest, file: voice2text.exe }
+          - { system: linux, os: ubuntu-latest, file: voice2text-linux.tar.gz }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }  # the version comes from the tags
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: go vet .
+      - run: go test .
+      - run: ./build.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.system }}
+          path: dist/${{ matrix.file }}
+          if-no-files-found: error
+
+      # Windows can speak, so it records the sentence that the next jobs transcribe.
+      - if: matrix.system == 'windows'
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+          $format = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(16000, 'Sixteen', 'Mono')
+          $voice.SetOutputToWaveFile("$pwd/speech.wav", $format)
+          $voice.Speak('The quick brown fox jumps over the lazy dog.')
+          $voice.Dispose()
+      - if: matrix.system == 'windows'
+        uses: actions/upload-artifact@v7
+        with: { name: speech, path: speech.wav, retention-days: 1 }
+
+  # Sets the finished downloads up on computers that have nothing, and transcribes.
+  try-windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: ., merge-multiple: true, pattern: '{windows,speech}' }
+      - name: Take away the Visual C++ runtime, which new computers don't have
+        shell: powershell
+        run: |
+          foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $file = "$env:SystemRoot\System32\$name"
+            takeown /f $file /a | Out-Null
+            icacls $file /grant '*S-1-5-32-544:F' | Out-Null
+            Rename-Item $file "$name.away"
+          }
+      - shell: powershell
+        run: |
+          .\voice2text.exe setup | Out-Host
+          if ($LASTEXITCODE) { throw 'The setup failed' }
+          $text = .\voice2text.exe transcribe speech.wav | Out-String
+          $text
+          if ($text -notmatch 'quick brown fox') { throw 'Wrong text' }
+
+  try-linux:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: ., merge-multiple: true, pattern: '{linux,speech}' }
+      - run: |
+          tar xf voice2text-linux.tar.gz
+          bash voice2text-linux/install.sh
+          test -w /dev/uinput || ls -l /dev/uinput /etc/udev/rules.d/60-voice2text.rules
+          ~/.local/bin/voice2text transcribe speech.wav | tee text
+          grep -i 'quick brown fox' text
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [try-windows, try-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: ., merge-multiple: true, pattern: '{windows,linux}' }
+      - run: |
+          sha256sum voice2text.exe voice2text-linux.tar.gz | tee SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" voice2text.exe voice2text-linux.tar.gz SHA256SUMS --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

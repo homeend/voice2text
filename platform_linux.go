@@ -148,17 +148,29 @@ type keyboard struct {
 	ready time.Time
 }
 
-var openKeyboard = sync.OnceValues(func() (*keyboard, error) {
+var openedKeyboard struct {
+	mu sync.Mutex
+	*keyboard
+}
+
+// openKeyboard keeps trying until it works, because the setup can allow it later.
+func openKeyboard() (*keyboard, error) {
+	openedKeyboard.mu.Lock()
+	defer openedKeyboard.mu.Unlock()
+	if openedKeyboard.keyboard != nil {
+		return openedKeyboard.keyboard, nil
+	}
 	f, err := os.OpenFile("/dev/uinput", os.O_WRONLY, 0)
 	if err != nil {
-		return nil, fmt.Errorf("can't press keys for you, run install.sh again and restart: %w", err)
+		return nil, fmt.Errorf("can't press keys for you, run voice2text setup and restart: %w", err)
 	}
 	if err := setUpKeyboard(int(f.Fd())); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("virtual keyboard: %w", err)
 	}
-	return &keyboard{out: f, ready: time.Now().Add(time.Second)}, nil
-})
+	openedKeyboard.keyboard = &keyboard{out: f, ready: time.Now().Add(time.Second)}
+	return openedKeyboard.keyboard, nil
+}
 
 // From linux/uinput.h and linux/input-event-codes.h.
 const (
@@ -270,6 +282,7 @@ func checkSetup(out io.Writer) error {
 		failed++
 		fmt.Fprintf(out, "PROBLEM  %s: %v\n         %s\n", what, err, hint)
 	}
+	fmt.Fprintf(out, "version  %s\n", version)
 	fmt.Fprintf(out, "desktop  %s, %s\n", os.Getenv("XDG_CURRENT_DESKTOP"), os.Getenv("XDG_SESSION_TYPE"))
 	cfg, err := loadConfig(dataDir())
 	report("settings", err, "Fix or delete "+configPath(dataDir()))
@@ -284,7 +297,7 @@ func checkSetup(out io.Writer) error {
 	_, err = exec.LookPath(tool)
 	report("clipboard with "+tool, err, "Install wl-clipboard and xclip")
 	_, err = openKeyboard()
-	report("pasting", err, "Run install.sh again, then restart the computer")
+	report("pasting", err, "Run voice2text setup, then restart the computer")
 	_, err = gsettings("get", mediaKeys, "custom-keybindings")
 	report("shortcuts", err, `Add shortcuts by hand that run "voice2text record", "cancel" and "history"`)
 	report("windows", exec.Command("python3", "-c", pythonWindow, "--check").Run(), "Install python3-gi and gir1.2-webkit2-4.1. Until then, they open in the browser")
@@ -295,7 +308,7 @@ func checkSetup(out io.Writer) error {
 	if err == nil {
 		device = " on the " + eng.worker.device
 	}
-	report("speech model"+device, err, "Run install.sh again")
+	report("speech model"+device, err, "Run voice2text setup")
 	if failed > 0 {
 		return fmt.Errorf("%d problems found", failed)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"path/filepath"
 	"sync"
@@ -8,6 +9,8 @@ import (
 
 	"fyne.io/systray"
 )
+
+var errNotSetUp = errors.New("Finish the setup first")
 
 func runTray() {
 	if !claimSingleInstance() {
@@ -20,6 +23,7 @@ func runTray() {
 		return
 	}
 	defer logs.Close()
+	log.Printf("voice2text %s", version)
 	cfg, err := loadConfig(dir)
 	if err != nil {
 		showError(err.Error())
@@ -36,13 +40,14 @@ func runTray() {
 	keys := newHotkeys(events, windowsOf.toggleHistory)
 	set := &settings{cfg: cfg, apply: keys.Apply}
 	eng := newEngine(set.Get, logs)
+	setup := newInstaller(allParts(set.Get))
 	play := func(s sound) {
 		if set.Get().Sounds {
 			playSound(s)
 		}
 	}
 	*server = webServer{
-		settings: set, history: past, microphones: microphones, listen: microphoneLevel,
+		settings: set, history: past, setup: setup, microphones: microphones, listen: microphoneLevel,
 		capture: captureChord, copyText: copyText,
 		pasteTarget: windowsOf.targetTitle, closePage: windowsOf.closePage,
 		pasteBack: func() {
@@ -61,11 +66,23 @@ func runTray() {
 		return
 	}
 
+	load := func() error {
+		if !setup.Ready() {
+			return errNotSetUp
+		}
+		return eng.Preload()
+	}
 	a := &app{
-		cfg:          set.Get,
-		preload:      eng.Preload,
-		transcribe:   eng.Transcribe,
-		record:       startRecording,
+		cfg:        set.Get,
+		preload:    load,
+		transcribe: eng.Transcribe,
+		record: func(microphone string) (recorder, error) {
+			if !setup.Ready() {
+				go windowsOf.open("setup")
+				return nil, errNotSetUp
+			}
+			return startRecording(microphone)
+		},
 		setRecording: keys.SetRecording,
 		copyText:     copyText,
 		paste:        pasteWith,
@@ -124,12 +141,26 @@ func runTray() {
 				showError(err.Error() + ".\n\nChoose another shortcut in the settings.")
 			}()
 		}
-		go func() {
-			if err := eng.Preload(); err != nil {
+		loadFirst := func() {
+			if err := load(); err != nil {
 				log.Printf("load model: %v", err)
 				showError("The speech model could not be loaded:\n" + err.Error())
 			}
-		}()
+		}
+		if setup.Ready() {
+			go loadFirst()
+		} else {
+			a.setState(stateIdle, errNotSetUp.Error())
+			setup.finished = func() {
+				if setup.Ready() {
+					a.setState(stateIdle, "")
+					loadFirst()
+				}
+			}
+		}
+		if !setup.Complete() {
+			go windowsOf.open("setup")
+		}
 		go a.run(events)
 		go func() {
 			for {
@@ -150,6 +181,7 @@ func runTray() {
 		keys.Release()
 		windowsOf.closePage("settings")
 		windowsOf.closePage("history")
+		windowsOf.closePage("setup")
 		eng.Unload()
 	})
 }

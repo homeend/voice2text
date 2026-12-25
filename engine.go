@@ -9,7 +9,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sync"
 	"time"
 )
@@ -141,9 +140,13 @@ func (e *engine) launch(device string) error {
 	if err != nil {
 		return err
 	}
+	engine, err := engineDir()
+	if err != nil {
+		return err
+	}
 	begin := time.Now()
 	src := sourceOf(e.cfg())
-	cmd := exec.Command(exe, "worker", engineDir(exe), src.path, src.vad, device, src.language)
+	cmd := exec.Command(exe, "worker", engine, src.path, src.vad, device, src.language)
 	cmd.Stderr = e.logs
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -166,13 +169,6 @@ func (e *engine) launch(device string) error {
 	}
 	log.Printf("model ready on %s in %d ms", r.Backend, time.Since(begin).Milliseconds())
 	return nil
-}
-
-func engineDir(exe string) string {
-	if dir := os.Getenv("VOICE2TEXT_ENGINE"); dir != "" {
-		return dir
-	}
-	return filepath.Join(filepath.Dir(exe), "engine")
 }
 
 func (w *workerProc) readReplies(out io.Reader) {
