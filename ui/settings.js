@@ -50,6 +50,7 @@ function show(answer) {
   $("#stop-row").hidden = settings.mode !== "start_stop";
   for (const b of $$("[data-off]")) b.hidden = settings[b.dataset.off] === "none";
   for (const b of $$("[data-key]")) b.textContent = labels[settings[b.dataset.key]] ?? "Off";
+  $("#bar-place").hidden = settings.bar === "never";
   $("#startup").hidden = !answer.can_autostart;
   $("#autostart").checked = answer.autostart;
   $("#autostart-name").textContent = system === "linux" ? "Start when you log in" : "Start with Windows";

@@ -35,6 +35,26 @@
       <button class="key" data-key="history_key" aria-describedby="history-name"></button></span></div>
   </div>
 
+  <h2>Button on the screen</h2>
+  <div class="panel">
+    <label class="row"><span>Show<span class="hint">Shows what is going on. Click it to start, stop or cancel; the text still goes where you were typing.</span></span>
+      <select data-setting="bar">
+        <option value="always">Always</option>
+        <option value="active">Only while dictating</option>
+        <option value="never">Never</option>
+      </select></label>
+    <label class="row" id="bar-place">Place
+      <select data-setting="bar_position">
+        <option value="bottom">Bottom middle, above the taskbar</option>
+        <option value="bottom-left">Bottom left corner</option>
+        <option value="bottom-right">Bottom right corner</option>
+        <option value="left">Left edge, middle</option>
+        <option value="right">Right edge, middle</option>
+        <option value="top">Top middle</option>
+        <option value="top-left">Top left corner</option>
+        <option value="top-right">Top right corner</option>
+      </select></label>
+  </div>
   <section id="startup">
     <h2>Start</h2>
     <div class="panel">
