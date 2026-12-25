@@ -281,6 +281,7 @@ func demoServer(t *testing.T, texts ...string) (*webServer, *pages) {
 		settings:    &settings{cfg: cfg, apply: func(Config) error { return nil }, onChange: func(Config) {}},
 		history:     past,
 		microphones: microphones,
+		capture:     captureChord,
 		copyText:    clipboard.WriteAll,
 		pasteTarget: p.targetTitle,
 		pasteBack: func() {
@@ -334,6 +335,33 @@ func TestDesktopHistory(t *testing.T) {
 	waitFor(t, "history window to close", func() bool { return pageWindow("history") == 0 })
 }
 
+func TestDesktopSettings(t *testing.T) {
+	if pageWindow("settings") != 0 {
+		t.Skip("a settings window is open")
+	}
+	s, p := demoServer(t)
+	t.Cleanup(func() { closePage("settings") })
+	openTextWindow(t) // gives this process the right to open an active window
+	p.open("settings")
+	waitFor(t, "settings window", func() bool {
+		h := pageWindow("settings")
+		return h != 0 && windows.GetForegroundWindow() == h
+	})
+	time.Sleep(700 * time.Millisecond)
+	window := pageWindow("settings")
+	tap(t, window, "tab") // to the first choice, "One key"
+	tap(t, window, "down")
+	waitFor(t, "two-key mode", func() bool { return s.settings.Get().Mode == "start_stop" })
+	time.Sleep(200 * time.Millisecond)
+	tap(t, window, "tab") // to the start key
+	tap(t, window, "space")
+	time.Sleep(300 * time.Millisecond)
+	tap(t, window, "ctrl+win+f6")
+	waitFor(t, "new start key", func() bool { return s.settings.Get().Hotkey == "ctrl+win+f6" })
+	if saved, err := loadConfig(s.settings.Get().dir); err != nil || saved != s.settings.Get() {
+		t.Errorf("saved %+v, %v", saved, err)
+	}
+}
 // TestDesktopScreens saves pictures of the pages, made by an invisible Edge.
 func TestDesktopScreens(t *testing.T) {
 	dir := os.Getenv("VOICE2TEXT_SCREENS")
