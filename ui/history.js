@@ -95,6 +95,10 @@ async function act(action, entry) {
 }
 
 $("#search").addEventListener("input", () => { chosen = ""; help(); draw(); });
+$("#settings").addEventListener("click", async () => {
+  const { error } = await call("POST", "/api/settings/open");
+  if (error) say(error, true);
+});
 $("#clear").addEventListener("click", async () => {
   const own = entries.filter((e) => e.own).length;
   const others = own < entries.length ? " Those from other computers stay." : "";

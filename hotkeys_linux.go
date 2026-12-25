@@ -44,7 +44,7 @@ var control struct {
 	last     time.Time   // when the last shortcut arrived
 }
 
-var remoteCommands = []string{"record", "stop", "cancel", "history", "settings", "quit"}
+var remoteCommands = []string{"record", "stop", "cancel", "history", "settings", "open", "quit"}
 
 func socketPath() string {
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
@@ -106,9 +106,9 @@ func platformCommand(args []string) (bool, error) {
 }
 
 // claimSingleInstance starts listening for commands. If the app is already running, it
-// shows that app's settings instead.
+// shows itself instead.
 func claimSingleInstance() bool {
-	if sendCommand("settings") == nil {
+	if sendCommand("open") == nil {
 		return false
 	}
 	path := socketPath()
@@ -148,7 +148,7 @@ func dispatch(r request) {
 	control.mu.Lock()
 	handler := control.handlers[r.Command]
 	control.last = time.Now()
-	if control.capture != nil && r.Command != "settings" && r.Command != "quit" {
+	if control.capture != nil && !slices.Contains([]string{"open", "settings", "quit"}, r.Command) {
 		select {
 		case control.capture <- r.Command:
 		default:
@@ -170,7 +170,8 @@ func handleCommand(name string, handler func(token string)) {
 	control.handlers[name] = handler
 }
 
-func listenCommands(settings, quit func()) {
+func listenCommands(show, settings, quit func()) {
+	handleCommand("open", func(string) { go show() })
 	handleCommand("settings", func(string) { go settings() })
 	handleCommand("quit", func(string) { go quit() })
 }

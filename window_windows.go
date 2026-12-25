@@ -5,6 +5,7 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -86,7 +87,9 @@ func (p *pages) open(page string) {
 		if minimized, _, _ := procIsIconic.Call(uintptr(h)); minimized != 0 {
 			procShowWindow.Call(uintptr(h), restore)
 		}
-		procSetForegroundWindow.Call(uintptr(h))
+		runtime.LockOSThread()
+		bringToFront(h)
+		runtime.UnlockOSThread()
 		return
 	}
 	if p.opening[page] {

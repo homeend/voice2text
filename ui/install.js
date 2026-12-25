@@ -50,7 +50,7 @@ $("#install").addEventListener("click", async () => {
   $("#choices").hidden = $("#install").hidden = $("#folder").hidden = true;
   $("#taskbar").hidden = !$("#pin").hidden; // only needed where the app can't ask
   $("#open").hidden = false;
-  $("#open").textContent = "Open settings";
+  $("#open").textContent = "Open voice2text";
   $("#open").classList.remove("main");
   $("#close").textContent = "Close window";
   $("#close").classList.add("main");

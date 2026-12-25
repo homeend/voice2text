@@ -81,7 +81,11 @@ names:
   **Delete all** and the setting **Keep** only delete files of the computer you're on.
 - If the folder can't be reached, new texts wait next to the settings and move there later.
 
-**Settings:** click the icon. You can change every key, use separate keys for start and stop,
+**Opening the app** shows the history: click the round icon, or start voice2text again from the Start
+menu, the desktop or the taskbar. **Settings** is at the top of that window, and in the menu you get
+by right-clicking the icon.
+
+**Settings:** you can change every key, use separate keys for start and stop,
 hold a key instead, choose and test the microphone, and more. Changes apply right away.
 
 ## Good to know

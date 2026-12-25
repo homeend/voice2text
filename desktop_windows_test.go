@@ -465,6 +465,27 @@ func TestDesktopInstall(t *testing.T) {
 	}
 }
 
+// TestDesktopSettingsFromHistory needs no keys: it does what the button in the history does.
+func TestDesktopSettingsFromHistory(t *testing.T) {
+	if pageWindow("history") != 0 || pageWindow("settings") != 0 {
+		t.Skip("a window is open")
+	}
+	_, p := demoServer(t, "A text")
+	t.Cleanup(func() { p.closePage("history"); p.closePage("settings") })
+	inFront := func(page string) func() bool {
+		return func() bool { h := pageWindow(page); return h != 0 && windows.GetForegroundWindow() == h }
+	}
+	openTextWindow(t)
+	p.openHistoryToCopy()
+	waitFor(t, "history", inFront("history"))
+	p.open("settings")
+	waitFor(t, "settings in front of the history", inFront("settings"))
+	p.openHistoryToCopy() // both are open now
+	waitFor(t, "history in front again", inFront("history"))
+	p.open("settings")
+	waitFor(t, "settings in front again", inFront("settings"))
+}
+
 // TestDesktopChooseFolder presses the buttons of the real dialog, without the keyboard.
 func TestDesktopChooseFolder(t *testing.T) {
 	const ok, cancel = 1, 2
@@ -562,7 +583,7 @@ func TestDesktopScreens(t *testing.T) {
 			address = installing.url(screen.page)
 		}
 		out, err := exec.Command(edge, "--headless", "--disable-gpu", "--hide-scrollbars", "--window-size="+screen.size,
-			"--user-data-dir="+filepath.Join(p.dir, screen.name), "--virtual-time-budget=3000",
+			"--user-data-dir="+filepath.Join(p.dir, screen.name), "--timeout=2500",
 			"--screenshot="+filepath.Join(dir, screen.name+".png"), address).CombinedOutput()
 		if err != nil {
 			t.Errorf("%s: %v %s", screen.name, err, out)

@@ -51,8 +51,8 @@ function guide({ settings, labels, system }) {
   write("#history-key", labels[settings.history_key] ?? "");
   $("#history").hidden = settings.history_key === "none";
   write("#where", system === "linux"
-    ? "Use the round icon at the top of the screen, or start voice2text again"
-    : "Click the round icon near the clock. Windows may hide it behind the ^ arrow");
+    ? "Start voice2text again, or use the round icon at the top of the screen. The history opens, with Settings at the top"
+    : "Click the round icon near the clock, or start voice2text again. The history opens, with Settings at the top");
 }
 
 function show(answer) {

@@ -92,8 +92,9 @@ func appIsRunning() bool {
 	return true
 }
 
-// listenCommands calls show each time the user starts the program again.
-func listenCommands(show, quit func()) {
+// listenCommands calls show each time the user starts the program again. Only Linux has a
+// command for the settings.
+func listenCommands(show, _, quit func()) {
 	var signals []windows.Handle
 	for _, what := range []string{showSignal, quitSignal} {
 		name, _ := windows.UTF16PtrFromString(instanceName(what))

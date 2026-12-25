@@ -39,7 +39,15 @@ func runTray(setUp bool) {
 		_, running := setup.Status()
 		return running || !setup.Ready()
 	}
+	// People open the app mostly to find something they said.
 	showApp := func() {
+		if settingUp() {
+			windowsOf.open("setup")
+		} else {
+			windowsOf.openHistoryToCopy()
+		}
+	}
+	showSettings := func() {
 		if settingUp() {
 			windowsOf.open("setup")
 		} else {
@@ -71,7 +79,8 @@ func runTray(setUp bool) {
 		capture: captureChord, copyText: copyText,
 		chooseFolder: chooseFolder, openFolder: openFolder,
 		pasteTarget: windowsOf.targetTitle, closePage: windowsOf.closePage,
-		leaveSetup: func() { windowsOf.leaveSetup(setup.Complete()) }, quit: systray.Quit,
+		openSettings: showSettings,
+		leaveSetup:   func() { windowsOf.leaveSetup(setup.Complete()) }, quit: systray.Quit,
 		pasteBack: func() {
 			paste := set.Get().Paste
 			if paste == "none" { // here the user did ask to paste
@@ -155,7 +164,7 @@ func runTray(setUp bool) {
 			refresh(cfg)
 			go eng.Refresh()
 		}
-		listenCommands(showApp, systray.Quit)
+		listenCommands(showApp, showSettings, systray.Quit)
 		systray.SetOnTapped(func() { go showApp() })
 		keysError := keys.Apply(cfg)
 		if keysError != nil {
@@ -208,7 +217,7 @@ func runTray(setUp bool) {
 				case <-openHistory.ClickedCh:
 					windowsOf.openHistoryToCopy()
 				case <-openSettings.ClickedCh:
-					showApp()
+					showSettings()
 				case <-openLog.ClickedCh:
 					openLogFile(filepath.Join(dir, appName+".log"))
 				case <-quit.ClickedCh:

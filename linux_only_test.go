@@ -125,10 +125,13 @@ func TestCommandsReachTheApp(t *testing.T) {
 	if err := sendCommand("history"); err != nil || <-tokens != "token-1" {
 		t.Errorf("history: %v", err)
 	}
-	settings := make(chan bool, 1)
-	listenCommands(func() { settings <- true }, func() {})
-	if claimSingleInstance() || !<-settings {
-		t.Error("a second copy started instead of showing the settings of the first")
+	shown := make(chan string, 1)
+	listenCommands(func() { shown <- "app" }, func() { shown <- "settings" }, func() {})
+	if claimSingleInstance() || <-shown != "app" {
+		t.Error("a second copy started instead of showing the first")
+	}
+	if err := sendCommand("settings"); err != nil || <-shown != "settings" {
+		t.Errorf("settings: %v", err)
 	}
 
 	// While choosing a shortcut, the app's own keys are an answer and not a command.

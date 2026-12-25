@@ -74,6 +74,7 @@ type webServer struct {
 	pasteBack    func()                                   // closes the history and pastes there
 	closePage    func(page string)                        //
 	leaveSetup   func()                                   // goes from the setup window to the settings
+	openSettings func()                                   // in their own window
 	quit         func()                                   // ends the app
 	routes       func(api *http.ServeMux)                 // more of them, or nil
 	base, token  string
@@ -109,6 +110,10 @@ func (s *webServer) handler() http.Handler {
 			err = s.settings.Update(cfg)
 		}
 		s.sendSettings(w, err)
+	})
+	api.HandleFunc("POST /api/settings/open", func(w http.ResponseWriter, r *http.Request) {
+		go s.openSettings()
+		send(w, map[string]any{"error": ""})
 	})
 	api.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) { s.sendSetup(w) })
 	api.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {

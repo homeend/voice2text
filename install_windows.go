@@ -480,7 +480,7 @@ func (w *installWindow) routes(api *http.ServeMux) {
 			}
 		}
 		w.start(w.place.exe()) // the running copy shows itself
-		go w.leave("settings", "setup")
+		go w.leave("history", "setup")
 		send(rw, map[string]any{"error": ""})
 	})
 }
