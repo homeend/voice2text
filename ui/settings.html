@@ -15,7 +15,7 @@
       <span>One key<span class="hint">Press it to start, press it again to stop</span></span></label>
     <label class="row choice"><input type="radio" name="mode" value="start_stop">
       <span>Two keys<span class="hint">One key starts, another one stops</span></span></label>
-    <label class="row choice"><input type="radio" name="mode" value="hold">
+    <label class="row choice" id="hold"><input type="radio" name="mode" value="hold">
       <span>Hold<span class="hint">Hold the key while you speak</span></span></label>
   </div>
 
@@ -25,7 +25,7 @@
       <button class="key" data-key="hotkey" aria-describedby="hotkey-name"></button></div>
     <div class="row" id="stop-row"><span id="stop-name">Stop</span>
       <button class="key" data-key="stop_key" aria-describedby="stop-name"></button></div>
-    <div class="row"><span id="cancel-name">Cancel<span class="hint">Throws the recording away. Works only while recording</span></span>
+    <div class="row"><span id="cancel-name">Cancel<span class="hint">Throws the recording away</span></span>
       <span class="controls"><button data-off="cancel_key">Turn off</button>
       <button class="key" data-key="cancel_key" aria-describedby="cancel-name"></button></span></div>
     <div class="row"><span id="history-name">Open history</span>

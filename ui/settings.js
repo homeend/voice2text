@@ -1,10 +1,41 @@
-let settings, labels, waiting = false;
+let settings, labels, system, waiting = false;
+
+// On Linux, only the window that has the focus can see a shortcut, so this page reads it.
+function pressedHere(signal) {
+  const names = { Escape: "esc", Enter: "enter", " ": "space" };
+  return new Promise((resolve) => {
+    // The app's own window reports shortcuts itself, including the Super key.
+    window.onShortcut = resolve;
+    addEventListener("keydown", (e) => {
+      e.preventDefault();
+      if (new URLSearchParams(location.search).has("native") || ["Control", "Shift", "Alt", "Meta", "OS", "Super"].includes(e.key)) return;
+      const key = e.code.startsWith("Digit") ? e.code.slice(5) : e.code.startsWith("Numpad") ? `num${e.key}` : names[e.key] ?? e.key.toLowerCase();
+      resolve([e.ctrlKey && "ctrl", e.shiftKey && "shift", e.altKey && "alt", e.metaKey && "win", key].filter(Boolean).join("+"));
+    }, { capture: true, signal });
+  });
+}
+
+async function capture() {
+  if (system !== "linux") return call("POST", "/api/capture");
+  const done = new AbortController();
+  try {
+    // The app answers for its own shortcuts, which never get here.
+    return await Promise.race([
+      pressedHere(done.signal).then((key) => ({ key })),
+      call("POST", "/api/capture", undefined, done.signal),
+    ]);
+  } finally {
+    done.abort();
+    window.onShortcut = undefined;
+  }
+}
 
 function show(answer) {
   if (!answer.settings) return;
-  ({ settings, labels } = answer);
+  ({ settings, labels, system } = answer);
+  $("#hold").hidden = system === "linux";
   const mics = $("#microphone");
-  mics.replaceChildren(new Option("Windows default", ""), ...answer.microphones.map((m) => new Option(m, m)));
+  mics.replaceChildren(new Option("System default", ""), ...answer.microphones.map((m) => new Option(m, m)));
   for (const input of $$("[data-setting]")) {
     const value = settings[input.dataset.setting];
     if (input.type === "checkbox") { input.checked = value; continue; }
@@ -44,7 +75,7 @@ for (const button of $$("[data-key]"))
     button.classList.add("waiting");
     button.textContent = "Press keys";
     say("Press the new shortcut now");
-    const { key, error } = await call("POST", "/api/capture");
+    const { key, error } = await capture();
     waiting = false;
     button.classList.remove("waiting");
     if (key) return save({ [button.dataset.key]: key });

@@ -8,6 +8,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/atotto/clipboard"
 	"golang.org/x/sys/windows"
 )
 
@@ -21,6 +22,31 @@ var (
 	procMemoryStatus     = kernel32.NewProc("GlobalMemoryStatusEx")
 	procAttachConsole    = kernel32.NewProc("AttachConsole")
 )
+
+const winLabel = "Win"
+
+func platformDefaults(*Config) {}
+
+// dataDir holds the config, the log and the models.
+func dataDir() string {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	return filepath.Join(base, appName)
+}
+
+// platformCommand and listenCommands are for systems without global shortcuts.
+func platformCommand([]string) (bool, error) { return false, nil }
+
+func listenCommands(settings, quit func()) {}
+
+// showProblem is not needed: the icon's tooltip shows problems.
+func showProblem(string) {}
+
+func copyText(text string) error { return clipboard.WriteAll(text) }
+
+func openLogFile(path string) { startProgram("notepad.exe", path) }
 
 func openLibrary(dir string) (uintptr, error) {
 	// The altered search path lets the engine find its other DLLs next to itself.
@@ -50,7 +76,11 @@ func claimSingleInstance() bool {
 	}
 	// The handle stays open until the process exits, which is what holds the claim.
 	_, err = windows.CreateMutex(nil, false, name)
-	return !errors.Is(err, windows.ERROR_ALREADY_EXISTS)
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		showError("voice2text is already running. Look for its round icon near the clock.")
+		return false
+	}
+	return true
 }
 
 func showError(text string) {

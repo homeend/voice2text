@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -179,6 +180,7 @@ func (s *webServer) sendSettings(w http.ResponseWriter, err error) {
 	}
 	send(w, map[string]any{
 		"settings": cfg, "labels": labels, "microphones": s.microphones(), "error": errorText(err),
+		"system": runtime.GOOS,
 	})
 }
 

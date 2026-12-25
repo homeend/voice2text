@@ -1,4 +1,4 @@
-//go:build desktop
+//go:build desktop && windows
 
 // These tests use the real keyboard, clipboard and microphone. They open a small window for a
 // few seconds and type only while that window is active, so leave the computer alone meanwhile.
@@ -289,7 +289,7 @@ func demoServer(t *testing.T, texts ...string) (*webServer, *pages) {
 				t.Errorf("paste back: %v", err)
 			}
 		},
-		closePage: closePage,
+		closePage: p.closePage,
 	}
 	if err := s.start(); err != nil {
 		t.Fatal(err)
@@ -312,7 +312,7 @@ func TestDesktopHistory(t *testing.T) {
 	title, _ := windows.UTF16PtrFromString("target window")
 	user32.NewProc("SetWindowTextW").Call(uintptr(window), uintptr(unsafe.Pointer(title)))
 	time.Sleep(300 * time.Millisecond)
-	t.Cleanup(func() { closePage("history") })
+	t.Cleanup(func() { p.closePage("history") })
 
 	begin := time.Now()
 	tap(t, window, "ctrl+shift+f8")
@@ -340,7 +340,7 @@ func TestDesktopSettings(t *testing.T) {
 		t.Skip("a settings window is open")
 	}
 	s, p := demoServer(t)
-	t.Cleanup(func() { closePage("settings") })
+	t.Cleanup(func() { p.closePage("settings") })
 	openTextWindow(t) // gives this process the right to open an active window
 	p.open("settings")
 	waitFor(t, "settings window", func() bool {

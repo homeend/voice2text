@@ -61,7 +61,7 @@ func (p *pages) open(page string) {
 	startProgram("rundll32.exe", "url.dll,FileProtocolHandler", p.url(page))
 }
 
-func closePage(page string) {
+func (p *pages) closePage(page string) {
 	if h := pageWindow(page); h != 0 {
 		const wmClose = 0x10
 		procPostMessage.Call(uintptr(h), wmClose, 0, 0)
@@ -70,12 +70,18 @@ func closePage(page string) {
 
 // toggleHistory opens the history for pasting into the active window, or closes it if it is
 // the active window already.
-func (p *pages) toggleHistory(active windows.HWND) {
+func (p *pages) toggleHistory(active windowRef) {
 	if active != 0 && active == pageWindow("history") {
-		closePage("history")
+		p.closePage("history")
 		return
 	}
 	p.setTarget(active)
+	p.open("history")
+}
+
+// openHistoryToCopy opens the history when there is no window to paste into.
+func (p *pages) openHistoryToCopy() {
+	p.setTarget(0)
 	p.open("history")
 }
 
@@ -107,7 +113,7 @@ func (p *pages) pasteBack(keys string) error {
 	if target == 0 {
 		return errors.New("there is no window to paste into")
 	}
-	closePage("history")
+	p.closePage("history")
 	// Windows normally goes back to the last window by itself.
 	begin := time.Now()
 	for windows.GetForegroundWindow() != target {
@@ -120,14 +126,6 @@ func (p *pages) pasteBack(keys string) error {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return pasteWith(keys)
-}
-
-func pasteWith(keys string) error {
-	c, err := parseChord(keys)
-	if err != nil {
-		return err
-	}
-	return sendChord(c)
 }
 
 func startProgram(name string, args ...string) bool {

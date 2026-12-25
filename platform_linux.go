@@ -1,0 +1,282 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ebitengine/purego"
+	"golang.org/x/sys/unix"
+)
+
+const winLabel = "Super"
+
+func platformDefaults(c *Config) {
+	c.StopKey = "win+f10"
+	c.CancelKey = "win+f11"
+	// Unlike Ctrl+V, this works in terminals too, because the text goes to both clipboards.
+	c.Paste = "shift+insert"
+}
+
+// dataDir holds the config, the log and the models.
+func dataDir() string {
+	base := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(base) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			home = os.TempDir()
+		}
+		base = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(base, appName)
+}
+
+func attachConsole() {}
+
+func openLibrary(dir string) (uintptr, error) {
+	return purego.Dlopen(filepath.Join(dir, "libtranscribe.so"), purego.RTLD_NOW|purego.RTLD_GLOBAL)
+}
+
+func availableMemory() uint64 {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	for line := range strings.Lines(string(data)) {
+		var kb uint64
+		if n, _ := fmt.Sscanf(line, "MemAvailable: %d kB", &kb); n == 1 {
+			return kb << 10
+		}
+	}
+	return 0
+}
+
+// notify shows a message from the desktop.
+func notify(text string) {
+	fmt.Fprintln(os.Stderr, appName+":", text)
+	cmd := exec.Command("notify-send", "--app-name="+appName, "--icon=audio-input-microphone", appName, text)
+	if err := cmd.Start(); err != nil {
+		log.Printf("notify: %v", err)
+		return
+	}
+	go cmd.Wait()
+}
+
+func showError(text string) { notify(text) }
+
+// showProblem tells the user about a failed dictation: hovering over the icon shows nothing
+// on Ubuntu.
+func showProblem(text string) { notify(text) }
+
+func openLogFile(path string) { startProgram("xdg-open", path) }
+
+func startProgram(name string, args ...string) bool {
+	cmd := exec.Command(name, args...)
+	if err := cmd.Start(); err != nil {
+		log.Printf("start %s: %v", name, err)
+		return false
+	}
+	go cmd.Wait()
+	return true
+}
+
+func onWayland() bool { return os.Getenv("WAYLAND_DISPLAY") != "" }
+
+// copyText fills both clipboards: the normal one, and the one for the middle mouse button,
+// which is where terminals look on Shift+Insert.
+func copyText(text string) error {
+	name, normal, primary := "xclip", []string{"-selection", "clipboard"}, []string{"-selection", "primary"}
+	if onWayland() {
+		name, normal, primary = "wl-copy", []string{"--type", "text/plain"}, []string{"--type", "text/plain", "--primary"}
+	}
+	run := func(args []string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Stdin = strings.NewReader(text)
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		return nil
+	}
+	if err := run(primary); err != nil {
+		log.Printf("second clipboard: %v", err)
+	}
+	return run(normal)
+}
+
+// keyboard is a virtual keyboard. Wayland has no other way to press keys in other programs.
+type keyboard struct {
+	out   io.Writer
+	ready time.Time
+}
+
+var openKeyboard = sync.OnceValues(func() (*keyboard, error) {
+	f, err := os.OpenFile("/dev/uinput", os.O_WRONLY, 0)
+	if err != nil {
+		return nil, fmt.Errorf("can't press keys for you, run install.sh again and restart: %w", err)
+	}
+	if err := setUpKeyboard(int(f.Fd())); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("virtual keyboard: %w", err)
+	}
+	return &keyboard{out: f, ready: time.Now().Add(time.Second)}, nil
+})
+
+// From linux/uinput.h and linux/input-event-codes.h.
+const (
+	uiSetEvBit  = 0x40045564
+	uiSetKeyBit = 0x40045565
+	uiDevSetup  = 0x405c5503
+	uiDevCreate = 0x5501
+
+	evSyn, evKey = 0, 1
+)
+
+func setUpKeyboard(fd int) error {
+	if err := unix.IoctlSetInt(fd, uiSetEvBit, evKey); err != nil {
+		return err
+	}
+	// The desktop only takes a device for a keyboard if it has the usual keys.
+	for key := 1; key < 128; key++ {
+		if err := unix.IoctlSetInt(fd, uiSetKeyBit, key); err != nil {
+			return err
+		}
+	}
+	setup := uinputSetup{bus: 0x03, vendor: 0x7632, product: 0x7478, version: 1}
+	copy(setup.name[:], "voice2text keyboard")
+	if err := ioctlSetup(fd, &setup); err != nil {
+		return err
+	}
+	return unix.IoctlSetInt(fd, uiDevCreate, 0)
+}
+
+// linuxKeys are the keys a paste shortcut can use.
+var linuxKeys = map[uint16]uint16{
+	vkCtrl: 29, vkShift: 42, vkAlt: 56, vkLWin: 125, 0x2D: 110, 0x0D: 28, 0x20: 57,
+	'Q': 16, 'W': 17, 'E': 18, 'R': 19, 'T': 20, 'Y': 21, 'U': 22, 'I': 23, 'O': 24, 'P': 25,
+	'A': 30, 'S': 31, 'D': 32, 'F': 33, 'G': 34, 'H': 35, 'J': 36, 'K': 37, 'L': 38,
+	'Z': 44, 'X': 45, 'C': 46, 'V': 47, 'B': 48, 'N': 49, 'M': 50,
+}
+
+func (k *keyboard) press(c chord) error {
+	var codes []uint16
+	for _, vk := range append(append([]uint16{}, c.mods...), c.key) {
+		code, ok := linuxKeys[vk]
+		if !ok {
+			return fmt.Errorf("%s can't be used for pasting", c.label())
+		}
+		codes = append(codes, code)
+	}
+	send := func(code uint16, value int32) error {
+		var b bytes.Buffer
+		for _, e := range []struct {
+			kind, code uint16
+			value      int32
+		}{{evKey, code, value}, {evSyn, 0, 0}} {
+			b.Write(make([]byte, 16)) // the kernel fills in the time
+			_ = binary.Write(&b, binary.NativeEndian, e)
+		}
+		_, err := k.out.Write(b.Bytes())
+		time.Sleep(8 * time.Millisecond) // some programs miss keys pressed at the same instant
+		return err
+	}
+	var errs []error
+	for _, code := range codes {
+		errs = append(errs, send(code, 1))
+	}
+	for i := len(codes) - 1; i >= 0; i-- {
+		errs = append(errs, send(codes[i], 0))
+	}
+	return errors.Join(errs...)
+}
+
+// sendChord types a shortcut into the active window.
+func sendChord(c chord) error {
+	k, err := openKeyboard()
+	if err != nil {
+		return err
+	}
+	control.mu.Lock()
+	last := control.last
+	control.mu.Unlock()
+	// Programs can't see on Wayland whether the shortcut's own keys are still held, which
+	// would spoil the paste, so allow time to let go of them. Copying also takes the focus
+	// away for an instant.
+	time.Sleep(max(200*time.Millisecond, time.Until(last.Add(600*time.Millisecond)), time.Until(k.ready)))
+	return k.press(c)
+}
+
+func circleIcon(r, g, b byte) []byte {
+	const n = 32
+	img := image.NewNRGBA(image.Rect(0, 0, n, n))
+	for y := range n {
+		for x := range n {
+			if dx, dy := 2*x-n+1, 2*y-n+1; dx*dx+dy*dy <= 27*27 {
+				img.SetNRGBA(x, y, color.NRGBA{r, g, b, 0xFF})
+			}
+		}
+	}
+	var out bytes.Buffer
+	_ = png.Encode(&out, img) // writing to memory can't fail
+	return out.Bytes()
+}
+
+// checkSetup reports what works on this computer, for finding problems.
+func checkSetup(out io.Writer) error {
+	failed := 0
+	report := func(what string, err error, hint string) {
+		if err == nil {
+			fmt.Fprintf(out, "ok       %s\n", what)
+			return
+		}
+		failed++
+		fmt.Fprintf(out, "PROBLEM  %s: %v\n         %s\n", what, err, hint)
+	}
+	fmt.Fprintf(out, "desktop  %s, %s\n", os.Getenv("XDG_CURRENT_DESKTOP"), os.Getenv("XDG_SESSION_TYPE"))
+	cfg, err := loadConfig(dataDir())
+	report("settings", err, "Fix or delete "+configPath(dataDir()))
+	mics := microphones()
+	if len(mics) == 0 {
+		err = errors.New("none found")
+	}
+	report(fmt.Sprintf("microphones %q", mics), err, "Install pulseaudio-utils")
+	level, err := microphoneLevel(cfg.Microphone)
+	report(fmt.Sprintf("recording, level %.1f%%", level*100), err, "Is a microphone connected?")
+	tool := "xclip"
+	if onWayland() {
+		tool = "wl-copy"
+	}
+	_, err = exec.LookPath(tool)
+	report("clipboard", err, "Install wl-clipboard and xclip")
+	_, err = openKeyboard()
+	report("pasting", err, "Run install.sh again, then restart the computer")
+	_, err = gsettings("get", mediaKeys, "custom-keybindings")
+	report("shortcuts", err, `Add shortcuts by hand that run "voice2text record", "cancel" and "history"`)
+	report("windows", exec.Command("python3", "-c", pythonWindow, "--check").Run(), "Install python3-gi and gir1.2-webkit2-4.1. Until then, they open in the browser")
+	eng := newEngine(func() Config { return cfg }, io.Discard)
+	defer eng.Unload()
+	err = eng.Preload()
+	device := ""
+	if err == nil {
+		device = " on the " + eng.worker.device
+	}
+	report("speech model"+device, err, "Run install.sh again")
+	if failed > 0 {
+		return fmt.Errorf("%d problems found", failed)
+	}
+	return nil
+}

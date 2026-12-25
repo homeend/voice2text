@@ -9,7 +9,7 @@ h2:first-child { margin-top: 0; }
 .choice { cursor: pointer; justify-content: flex-start; }
 .choice:has(:checked) { background: var(--chosen); }
 .choice:first-child { border-radius: 7px 7px 0 0; }
-.choice:last-child { border-radius: 0 0 7px 7px; }
+.choice:last-child, .choice:has(+ [hidden]) { border-radius: 0 0 7px 7px; }
 input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; flex: none; }
 select { width: 260px; }
 .controls { display: flex; gap: 8px; flex: none; }

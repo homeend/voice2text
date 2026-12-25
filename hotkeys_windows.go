@@ -25,6 +25,13 @@ var (
 	procCallNextHook      = user32.NewProc("CallNextHookEx")
 )
 
+const (
+	canHold            = true
+	bareWhileRecording = true // the stop and cancel keys are given back after a recording
+)
+
+type windowRef = windows.HWND
+
 type message struct {
 	hwnd    uintptr
 	message uint32
@@ -177,6 +184,9 @@ func (h *hotkeys) SetRecording(on bool) error {
 		return h.take(hotkeyStop)
 	})
 }
+
+// Release is not needed: Windows gives the shortcuts back when the program ends.
+func (h *hotkeys) Release() {}
 
 func (h *hotkeys) take(ids ...int) error {
 	const modNoRepeat = 0x4000

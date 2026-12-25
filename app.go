@@ -24,7 +24,12 @@ const (
 	soundError
 )
 
-const maxRecording = 5 * time.Minute
+const (
+	maxRecording = 5 * time.Minute
+
+	// People press the key while finishing the last word.
+	recordingTail = 200 * time.Millisecond
+)
 
 type event int
 

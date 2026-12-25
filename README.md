@@ -62,4 +62,4 @@ of GPU memory and crashes, only the worker dies, and the same recording is retri
 | `web.go`, `ui/` | The settings and history windows |
 | `*_windows.go` | Shortcuts, microphone, pasting, sounds, windows and tray icon |
 
-Tests: `go test .` For the ones that use the real keyboard and microphone, see `desktop_test.go`.
+Tests: `go test .` For the ones that use the real keyboard and microphone, see `desktop_windows_test.go`.

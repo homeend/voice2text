@@ -1,20 +1,16 @@
 package main
 
 import (
-	"bytes"
-	"encoding/binary"
 	"log"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"fyne.io/systray"
-	"github.com/atotto/clipboard"
 )
 
 func runTray() {
 	if !claimSingleInstance() {
-		showError("voice2text is already running. Look for its round icon near the clock.")
 		return
 	}
 	dir := dataDir()
@@ -47,8 +43,8 @@ func runTray() {
 	}
 	*server = webServer{
 		settings: set, history: past, microphones: microphones, listen: microphoneLevel,
-		capture: captureChord, copyText: clipboard.WriteAll,
-		pasteTarget: windowsOf.targetTitle, closePage: closePage,
+		capture: captureChord, copyText: copyText,
+		pasteTarget: windowsOf.targetTitle, closePage: windowsOf.closePage,
 		pasteBack: func() {
 			paste := set.Get().Paste
 			if paste == "none" { // here the user did ask to paste
@@ -71,7 +67,7 @@ func runTray() {
 		transcribe:   eng.Transcribe,
 		record:       startRecording,
 		setRecording: keys.SetRecording,
-		copyText:     clipboard.WriteAll,
+		copyText:     copyText,
 		paste:        pasteWith,
 		play:         play,
 		remember: func(text string) {
@@ -87,7 +83,7 @@ func runTray() {
 		systray.AddSeparator()
 		openHistory := systray.AddMenuItem("History", "")
 		openSettings := systray.AddMenuItem("Settings", "")
-		openLogFile := systray.AddMenuItem("Open log", "")
+		openLog := systray.AddMenuItem("Open log", "")
 		systray.AddSeparator()
 		quit := systray.AddMenuItem("Quit", "")
 
@@ -104,6 +100,9 @@ func runTray() {
 			cfg := set.Get()
 			mu.Lock()
 			defer mu.Unlock()
+			if p != "" && p != problem {
+				showProblem(p)
+			}
 			now, problem = s, p
 			refresh(cfg)
 		}
@@ -115,6 +114,7 @@ func runTray() {
 		}
 		a.setState(stateIdle, "")
 
+		listenCommands(func() { windowsOf.open("settings") }, systray.Quit)
 		systray.SetOnTapped(func() { go windowsOf.open("settings") })
 		if err := keys.Apply(cfg); err != nil {
 			a.setState(stateIdle, err.Error())
@@ -135,12 +135,11 @@ func runTray() {
 			for {
 				select {
 				case <-openHistory.ClickedCh:
-					windowsOf.setTarget(0) // the last window was the taskbar
-					windowsOf.open("history")
+					windowsOf.openHistoryToCopy()
 				case <-openSettings.ClickedCh:
 					windowsOf.open("settings")
-				case <-openLogFile.ClickedCh:
-					startProgram("notepad.exe", filepath.Join(dir, appName+".log"))
+				case <-openLog.ClickedCh:
+					openLogFile(filepath.Join(dir, appName+".log"))
 				case <-quit.ClickedCh:
 					systray.Quit()
 					return
@@ -148,10 +147,19 @@ func runTray() {
 			}
 		}()
 	}, func() {
-		closePage("settings")
-		closePage("history")
+		keys.Release()
+		windowsOf.closePage("settings")
+		windowsOf.closePage("history")
 		eng.Unload()
 	})
+}
+
+func pasteWith(keys string) error {
+	c, err := parseChord(keys)
+	if err != nil {
+		return err
+	}
+	return sendChord(c)
 }
 
 func statusText(cfg Config, s state, problem string) string {
@@ -196,35 +204,6 @@ var trayIcons = map[state][]byte{
 	stateIdle:      circleIcon(0x8A, 0x93, 0x9E), // grey
 	stateRecording: circleIcon(0xE5, 0x3E, 0x3E), // red
 	stateWorking:   circleIcon(0x3B, 0x82, 0xF6), // blue
-}
-
-// circleIcon draws a filled circle as a 32x32 .ico file.
-func circleIcon(r, g, b byte) []byte {
-	const n = 32
-	var pixels bytes.Buffer
-	for y := range n {
-		for x := range n {
-			dx, dy := 2*x-n+1, 2*y-n+1
-			alpha := byte(0)
-			if dx*dx+dy*dy <= 27*27 {
-				alpha = 0xFF
-			}
-			pixels.Write([]byte{b, g, r, alpha})
-		}
-	}
-	pixels.Write(make([]byte, n*n/8)) // the old-style mask, unused with alpha
-
-	var ico bytes.Buffer
-	put := func(v any) { _ = binary.Write(&ico, binary.LittleEndian, v) }
-	put([]uint16{0, 1, 1})                       // header: one icon
-	put([]byte{n, n, 0, 0})                      // size
-	put([]uint16{1, 32})                         // planes, bits per pixel
-	put([]uint32{uint32(40 + pixels.Len()), 22}) // data length and offset
-	put([]uint32{40, n, 2 * n})                  // bitmap header; height covers image and mask
-	put([]uint16{1, 32})
-	put(make([]uint32, 6))
-	ico.Write(pixels.Bytes())
-	return ico.Bytes()
 }
 
 // microphoneLevel records for a moment and returns the peak level. The sound is not kept.

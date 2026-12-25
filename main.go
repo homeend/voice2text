@@ -33,6 +33,9 @@ func main() {
 }
 
 func runCommand(args []string) error {
+	if done, err := platformCommand(args); done {
+		return err
+	}
 	switch {
 	case args[0] == "mics" && len(args) == 1:
 		for _, name := range microphones() {
@@ -58,15 +61,6 @@ func runCommand(args []string) error {
 		return nil
 	}
 	return errors.New("usage: voice2text [mics | transcribe <16 kHz mono 16-bit file.wav>]")
-}
-
-// dataDir holds the config, the log and the models.
-func dataDir() string {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		base = os.TempDir()
-	}
-	return filepath.Join(base, appName)
 }
 
 // openLog starts a new log at each launch, so it can't grow without bound.

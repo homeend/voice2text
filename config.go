@@ -33,7 +33,7 @@ type Config struct {
 const vadModel = "silero-vad-v6.2-F32.gguf"
 
 func defaultConfig() Config {
-	return Config{
+	c := Config{
 		Mode:               "toggle",
 		Hotkey:             "win+f9",
 		StopKey:            "win+f10",
@@ -48,6 +48,8 @@ func defaultConfig() Config {
 		UnloadAfterMinutes: 15,
 		Model:              "cohere-transcribe-2.0-Q8_0.gguf",
 	}
+	platformDefaults(&c)
+	return c
 }
 
 func configPath(dir string) string { return filepath.Join(dir, "config.json") }
@@ -108,8 +110,8 @@ func (c Config) validateKeys() error {
 		always    bool // not only while recording
 	}{
 		{c.Hotkey, "start", true, true},
-		{c.StopKey, "stop", c.activeStopKey() != "", false},
-		{c.CancelKey, "cancel", true, false},
+		{c.StopKey, "stop", c.activeStopKey() != "", !bareWhileRecording},
+		{c.CancelKey, "cancel", true, !bareWhileRecording},
 		{c.HistoryKey, "history", true, true},
 	} {
 		if k.name == "none" && (k.use == "cancel" || k.use == "history") {
@@ -136,6 +138,9 @@ func (c Config) validateKeys() error {
 func (c Config) validate() error {
 	if err := c.validateKeys(); err != nil {
 		return err
+	}
+	if c.Mode == "hold" && !canHold {
+		return errors.New("holding a key is not possible on this system")
 	}
 	if c.Paste != "none" {
 		if _, err := parseChord(c.Paste); err != nil {
@@ -265,7 +270,9 @@ func (c chord) String() string {
 func (c chord) label() string {
 	parts := strings.Split(c.String(), "+")
 	for i, p := range parts {
-		if p != "" {
+		if p == "win" {
+			parts[i] = winLabel
+		} else if p != "" {
 			parts[i] = strings.ToUpper(p[:1]) + p[1:]
 		}
 	}
