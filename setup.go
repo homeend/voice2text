@@ -397,6 +397,12 @@ func megabytes(n int64) string {
 	return fmt.Sprintf("%.0f MB", float64(n)/1e6)
 }
 
+// interrupted reports whether only a model is missing that the app was downloading before.
+func (s *installer) interrupted(dir string) bool {
+	begun, _ := filepath.Glob(filepath.Join(modelDir(dir), "*.part"))
+	return len(s.parts) == 1 && len(begun) > 0
+}
+
 // Ready reports whether speech can be transcribed.
 func (s *installer) Ready() bool {
 	s.mu.Lock()

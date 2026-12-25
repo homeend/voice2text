@@ -29,8 +29,14 @@ const winLabel = "Win"
 
 func platformDefaults(*Config) {}
 
+// trialDir keeps everything of a trial in one folder, so that it can run next to the real app.
+var trialDir = os.Getenv("VOICE2TEXT_TRIAL")
+
 // dataDir holds the config, the log and the models.
 func dataDir() string {
+	if trialDir != "" {
+		return filepath.Join(trialDir, "data")
+	}
 	base, err := os.UserCacheDir()
 	if err != nil {
 		base = os.TempDir()
@@ -38,21 +44,78 @@ func dataDir() string {
 	return filepath.Join(base, appName)
 }
 
-// platformCommand is for systems without global shortcuts.
-func platformCommand([]string) (bool, error) { return false, nil }
+// The running copy waits for these signals from others.
+var showSignal, quitSignal = " started again", " quit"
 
-// startedAgain is signalled when the user starts the program while it is running.
-var startedAgain windows.Handle
+// instanceName names something that copies of the app share.
+func instanceName(what string) string {
+	if trialDir != "" {
+		return `Local\voice2text trial` + what
+	}
+	return `Local\voice2text` + what
+}
+
+// claimSingleInstance returns false if the program is running already, which then shows itself.
+func claimSingleInstance() bool {
+	name, err := windows.UTF16PtrFromString(instanceName(""))
+	if err != nil {
+		return true
+	}
+	// The handle stays open until the process exits, which is what holds the claim.
+	if _, err = windows.CreateMutex(nil, false, name); !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return true
+	}
+	const anyProcess = ^uintptr(0)
+	procAllowForeground.Call(anyProcess) // or its window would open behind this one
+	signal, _ := windows.UTF16PtrFromString(instanceName(showSignal))
+	// The other copy may have started only just now.
+	for try := 0; ; try++ {
+		h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, signal)
+		if err == nil && windows.SetEvent(h) == nil {
+			return false
+		}
+		if try == 20 { // an older version
+			showError("voice2text is already running. Look for its round icon near the clock.")
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func appIsRunning() bool {
+	name, _ := windows.UTF16PtrFromString(instanceName(showSignal))
+	h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, name)
+	if err != nil {
+		return false
+	}
+	windows.CloseHandle(h)
+	return true
+}
 
 // listenCommands calls show each time the user starts the program again.
 func listenCommands(show, quit func()) {
+	var signals []windows.Handle
+	for _, what := range []string{showSignal, quitSignal} {
+		name, _ := windows.UTF16PtrFromString(instanceName(what))
+		h, err := windows.CreateEvent(nil, 0, 0, name)
+		if err != nil {
+			log.Printf("listen for other copies: %v", err)
+			return
+		}
+		signals = append(signals, h)
+	}
 	go func() {
 		for {
-			if r, err := windows.WaitForSingleObject(startedAgain, windows.INFINITE); r != windows.WAIT_OBJECT_0 {
-				log.Printf("wait for a second start: %v", err)
+			switch r, err := windows.WaitForMultipleObjects(signals, false, windows.INFINITE); r {
+			case windows.WAIT_OBJECT_0:
+				show()
+			case windows.WAIT_OBJECT_0 + 1:
+				quit()
+				return
+			default:
+				log.Printf("wait for other copies: %v", err)
 				return
 			}
-			show()
 		}
 	}()
 }
@@ -83,44 +146,6 @@ func availableMemory() uint64 {
 		return 0
 	}
 	return s.availPage
-}
-
-// claimSingleInstance returns false if the program is running already, which then shows itself.
-func claimSingleInstance() bool {
-	id := `Local\voice2text` + os.Getenv("VOICE2TEXT_INSTANCE") // a test can run next to the real one
-	name, err := windows.UTF16PtrFromString(id)
-	if err != nil {
-		return true
-	}
-	signal, _ := windows.UTF16PtrFromString(id + " started again")
-	// The handle stays open until the process exits, which is what holds the claim.
-	_, err = windows.CreateMutex(nil, false, name)
-	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		const anyProcess = ^uintptr(0)
-		procAllowForeground.Call(anyProcess) // or its window would open behind this one
-		h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, signal)
-		if err == nil {
-			err = windows.SetEvent(h)
-		}
-		if err != nil { // an older version
-			showError("voice2text is already running. Look for its round icon near the clock.")
-		}
-		return false
-	}
-	startedAgain, err = windows.CreateEvent(nil, 0, 0, signal)
-	if err != nil {
-		showError(err.Error())
-	}
-	return true
-}
-
-func showError(text string) {
-	t, err := windows.UTF16PtrFromString(text)
-	if err != nil {
-		return
-	}
-	title, _ := windows.UTF16PtrFromString(appName)
-	_, _ = windows.MessageBox(0, t, title, windows.MB_ICONWARNING|windows.MB_SETFOREGROUND)
 }
 
 // attachConsole lets a windowed program print to the terminal it was started from, unless

@@ -88,6 +88,27 @@ jobs:
             "::error::$(($log | Select-Object -Last 15) -join '%0A')"
             exit 1
           }
+      - name: Install, start, uninstall
+        shell: powershell
+        run: |
+          $program = "$env:LOCALAPPDATA\Programs\voice2text"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\voice2text'
+          $links = 'Programs', 'Desktop' | ForEach-Object { "$([Environment]::GetFolderPath($_))\voice2text.lnk" }
+          function Test-State($what, $wanted, $paths) {
+            foreach ($path in $paths) {
+              for ($i = 0; (Test-Path $path) -ne $wanted -and $i -lt 60; $i++) { Start-Sleep -Milliseconds 500 }
+              if ((Test-Path $path) -ne $wanted) { "::error::$what`: $path"; exit 1 }
+            }
+          }
+          Start-Process ./voice2text.exe install -Wait
+          Test-State 'Missing after installing' $true (@("$program\voice2text.exe", $key) + $links)
+          Get-ItemProperty $key | Select-Object DisplayName, DisplayVersion, UninstallString | Format-List
+          if (-not (Get-Process voice2text -ErrorAction SilentlyContinue | Where-Object Path -like "$program\*")) { '::error::Not running after installing'; exit 1 }
+          Start-Process ./voice2text.exe install -Wait  # an update, while it runs
+          Start-Process "$program\voice2text.exe" 'uninstall --quiet --data' -Wait
+          Test-State 'Left after uninstalling' $false (@($program, $key, "$env:LOCALAPPDATA\voice2text") + $links)
+          if (Get-Process voice2text -ErrorAction SilentlyContinue) { '::error::Still running after uninstalling'; exit 1 }
+          'Installed, updated and removed'
 
   try-linux:
     needs: build

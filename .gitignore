@@ -1,3 +1,4 @@
 /dist/
 /bundle/*/*
 !/bundle/*/.gitkeep
+/*.syso

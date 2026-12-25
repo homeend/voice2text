@@ -12,12 +12,20 @@ import (
 
 const appName = "voice2text"
 
-var version = "development build" // set by build.ps1
+const developmentVersion = "development build"
+
+var version = developmentVersion // set by build.ps1
 
 func main() {
 	args := os.Args[1:]
 	if len(args) == 0 {
-		runTray()
+		if !installFirst() {
+			runTray(false)
+		}
+		return
+	}
+	if len(args) == 1 && args[0] == "start" {
+		runTray(true)
 		return
 	}
 	if args[0] == "worker" {
@@ -75,15 +83,15 @@ func runCommand(args []string) error {
 		fmt.Println(text)
 		return nil
 	}
-	return errors.New("usage: voice2text [setup | version | mics | transcribe <16 kHz mono 16-bit file.wav>]")
+	return errors.New("usage: voice2text [start | setup | version | mics | transcribe <16 kHz mono 16-bit file.wav>]")
 }
 
 // openLog starts a new log at each launch, so it can't grow without bound.
-func openLog(dir string) (*os.File, error) {
+func openLog(dir, name string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.Create(filepath.Join(dir, appName+".log"))
+	f, err := os.Create(filepath.Join(dir, name))
 	if err != nil {
 		return nil, err
 	}

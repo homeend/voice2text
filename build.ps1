@@ -3,8 +3,7 @@
 # Runs in Windows PowerShell and in PowerShell 7 on either system. Needs Go; no C compiler.
 param(
     [ValidateSet('windows', 'linux')] [string]$System = $(if ($IsLinux) { 'linux' } else { 'windows' }),
-    [string]$Version = $(git -C $PSScriptRoot describe --tags --always --dirty),
-    [string]$Name = 'voice2text'  # setup.ps1 builds under another name first
+    [string]$Version = $(git -C $PSScriptRoot describe --tags --always --dirty)
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # makes downloads much faster in Windows PowerShell
@@ -41,11 +40,20 @@ if ($System -eq 'windows') {
     }
 }
 
+# 3. The icon and version that Windows shows for the program file
+if ($System -eq 'windows') {
+    $number = if ($Version -match '^v?(\d+\.\d+\.\d+)(?:-(\d+)-g)?') { "$($Matches[1]).$([int]$Matches[2])" } else { '0.0.0.0' }
+    go -C $PSScriptRoot run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest gui --icon ui/icon.png `
+        --product-name voice2text --file-description voice2text --copyright 'MIT licence' --original-filename voice2text.exe `
+        --product-version $number --file-version $number
+    if ($LASTEXITCODE -ne 0) { throw 'Could not make the icon' }
+}
+
 $before = $env:GOOS, $env:GOARCH, $env:CGO_ENABLED
 try {
     $env:GOOS, $env:GOARCH, $env:CGO_ENABLED = $System, 'amd64', '0'
 
-    # 3. Licences of the Go libraries, which must come with the program
+    # 4. Licences of the Go libraries, which must come with the program
     $licences = foreach ($module in "Go $(go env GOROOT)", (go -C $PSScriptRoot list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . | Sort-Object -Unique)) {
         foreach ($line in $module) {
             $title, $folder = $line -split ' ', 2
@@ -56,10 +64,10 @@ try {
     }
     [IO.File]::WriteAllText((Join-Path $bundle 'licenses-go.txt'), ($licences -join "`n"))
 
-    # 4. The program
+    # 5. The program
     $flags = "-s -w -X main.version=$Version"
     if ($System -eq 'windows') {
-        $output = Join-Path $dist "$Name.exe"
+        $output = Join-Path $dist 'voice2text.exe'
         $flags += ' -H=windowsgui'
     } else {
         $folder = Join-Path $dist 'voice2text-linux'

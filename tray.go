@@ -12,12 +12,13 @@ import (
 
 var errNotSetUp = errors.New("Finish the setup first")
 
-func runTray() {
+// runTray runs the app. With setUp, it gets what is missing without asking first.
+func runTray(setUp bool) {
 	if !claimSingleInstance() {
 		return
 	}
 	dir := dataDir()
-	logs, err := openLog(dir)
+	logs, err := openLog(dir, appName+".log")
 	if err != nil {
 		showError(err.Error())
 		return
@@ -187,6 +188,9 @@ func runTray() {
 			if setup.Ready() {
 				once.Do(getReady)
 			}
+		}
+		if !setup.Complete() && (setUp || setup.interrupted(dir)) {
+			setup.Start()
 		}
 		if !setup.Complete() {
 			go windowsOf.open("setup")

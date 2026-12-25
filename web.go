@@ -68,6 +68,7 @@ type webServer struct {
 	pasteBack   func()                                   // closes the history and pastes there
 	closePage   func(page string)                        //
 	leaveSetup  func()                                   // goes from the setup window to the settings
+	routes      func(api *http.ServeMux)                 // more of them, or nil
 	base, token string
 }
 
@@ -143,6 +144,9 @@ func (s *webServer) handler() http.Handler {
 		s.closePage(r.PathValue("page"))
 		send(w, map[string]any{"error": ""})
 	})
+	if s.routes != nil {
+		s.routes(api)
+	}
 	static := http.FileServerFS(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

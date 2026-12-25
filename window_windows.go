@@ -95,7 +95,7 @@ func (p *pages) open(page string) {
 		defer p.mu.Unlock()
 		delete(p.opening, page)
 	}()
-	size := map[string]string{"settings": "680,940", "history": "640,720", "setup": "560,480"}[page]
+	size := map[string]string{"settings": "680,940", "history": "640,720", "setup": "560,480", "install": "560,480"}[page]
 	const appPath = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, appPath, registry.QUERY_VALUE); err == nil {
 		defer k.Close()
