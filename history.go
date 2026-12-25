@@ -35,6 +35,9 @@ func openHistory(path string) (*history, error) {
 		return nil, err
 	}
 	for line := range bytes.Lines(data) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue // Add writes one before each entry
+		}
 		var e entry
 		// A crash can cut the last line short. Losing it is better than losing them all.
 		if err := json.Unmarshal(line, &e); err != nil {
