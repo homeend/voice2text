@@ -15,6 +15,8 @@ Windows may warn about an unknown publisher, because the program is not signed: 
 
 To start it with Windows, press Win+R, open `shell:startup` and put a shortcut to it there.
 
+To remove it with its settings, history and model, run [remove.cmd](windows/remove.cmd).
+
 ## Set up on Ubuntu
 
 For Ubuntu 22.04 or newer on a 64-bit Intel or AMD computer:
@@ -27,7 +29,8 @@ model (2.4 GB, once). You can also just start `voice2text-linux/voice2text`: it 
 that does the same, but doesn't add the app to your programs.
 
 If something doesn't work, run `~/.local/bin/voice2text check`. It tells you what's missing.
-To remove the program, run `bash voice2text-linux/install.sh --uninstall`.
+To remove the program, run `bash voice2text-linux/install.sh --uninstall`. To delete the settings,
+history and model too, run [remove.sh](linux/remove.sh).
 
 What's different from Windows:
 
