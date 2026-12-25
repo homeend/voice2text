@@ -362,6 +362,7 @@ func TestDesktopSettings(t *testing.T) {
 		t.Errorf("saved %+v, %v", saved, err)
 	}
 }
+
 // TestDesktopScreens saves pictures of the pages, made by an invisible Edge.
 func TestDesktopScreens(t *testing.T) {
 	dir := os.Getenv("VOICE2TEXT_SCREENS")
