@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"image/png"
 	"io"
 	"log"
@@ -280,18 +279,9 @@ func sendChord(c chord) error {
 	return k.press(c)
 }
 
-func circleIcon(r, g, b byte) []byte {
-	const n = 32
-	img := image.NewNRGBA(image.Rect(0, 0, n, n))
-	for y := range n {
-		for x := range n {
-			if dx, dy := 2*x-n+1, 2*y-n+1; dx*dx+dy*dy <= 27*27 {
-				img.SetNRGBA(x, y, color.NRGBA{r, g, b, 0xFF})
-			}
-		}
-	}
+func encodeIcon(picture *image.NRGBA) []byte {
 	var out bytes.Buffer
-	_ = png.Encode(&out, img) // writing to memory can't fail
+	_ = png.Encode(&out, picture) // writing to memory can't fail
 	return out.Bytes()
 }
 

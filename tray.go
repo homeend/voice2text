@@ -367,12 +367,6 @@ func truncate(s string, n int) string {
 	return s
 }
 
-var trayIcons = map[state][]byte{
-	stateIdle:      circleIcon(0x8A, 0x93, 0x9E), // grey
-	stateRecording: circleIcon(0xE5, 0x3E, 0x3E), // red
-	stateWorking:   circleIcon(0x3B, 0x82, 0xF6), // blue
-}
-
 // microphoneLevel records for a moment and returns the peak level. The sound is not kept.
 func microphoneLevel(microphone string) (float64, error) {
 	r, err := startRecording(microphone)

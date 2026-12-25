@@ -58,8 +58,8 @@ What's different from Windows:
 | **Esc** | While recording: throws the recording away |
 | **Win+F8** | Opens the history |
 
-The round icon near the clock shows what's happening: grey is ready, red is recording, blue is
-transcribing. If something goes wrong, you hear a low tone, and hovering over the icon tells you
+The icon near the clock shows what's happening: white on red is ready, red on white is recording,
+and white on blue is transcribing. If something goes wrong, you hear a low tone, and hovering over the icon tells you
 why. A recording stops by itself after 5 minutes.
 
 **Without the keyboard:** a small button at the bottom of the screen starts a dictation when you
@@ -67,7 +67,7 @@ click it. While you speak, it shows a red dot with buttons to stop and to cancel
 transcribes, blue dots and a button to cancel. The window you type in stays active, so the text goes there.
 In the settings you can move the button to another edge or a corner, show it only while
 dictating, or turn it off. It stays out of the way of full-screen programs until you dictate.
-The menu of the round icon has the same actions.
+The menu of the icon near the clock has the same actions.
 
 **History:** type to search, use the arrows to choose, and press Enter to paste into the window
 you came from. Ctrl+C only copies. You can also select part of a text with the mouse. New texts
@@ -91,7 +91,7 @@ names:
 **Other sound** is muted while you record and comes back when you stop. You can turn that off in the
 settings.
 
-**Opening the app** shows the history: click the round icon, or start voice2text again from the Start
+**Opening the app** shows the history: click the icon near the clock, or start voice2text again from the Start
 menu, the desktop or the taskbar. **Settings** is at the top of that window, and in the menu you get
 by right-clicking the icon.
 

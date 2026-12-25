@@ -3,20 +3,17 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"image"
 )
 
-// circleIcon draws a filled circle as a 32x32 .ico file.
-func circleIcon(r, g, b byte) []byte {
+// encodeIcon makes an .ico file of a 32x32 picture.
+func encodeIcon(picture *image.NRGBA) []byte {
 	const n = 32
 	var pixels bytes.Buffer
 	for y := range n {
 		for x := range n {
-			dx, dy := 2*x-n+1, 2*y-n+1
-			alpha := byte(0)
-			if dx*dx+dy*dy <= 27*27 {
-				alpha = 0xFF
-			}
-			pixels.Write([]byte{b, g, r, alpha})
+			c := picture.NRGBAAt(x, n-1-y) // the file starts with the lowest row
+			pixels.Write([]byte{c.B, c.G, c.R, c.A})
 		}
 	}
 	pixels.Write(make([]byte, n*n/8)) // the old-style mask, unused with alpha
