@@ -24,6 +24,8 @@ type Config struct {
 	AppendSpace        bool   `json:"append_space"`         // so consecutive dictations don't run together
 	Sounds             bool   `json:"sounds"`               //
 	MuteOthers         bool   `json:"mute_others"`          // silence the speakers while recording
+	Bar                string `json:"bar"`                  // button on the screen: "always", "active" or "never"
+	BarPosition        string `json:"bar_position"`         // one of barPositions
 	HistoryLimit       int    `json:"history_limit"`        // -1 = keep everything, 0 = store nothing
 	HistoryDir         string `json:"history_dir"`          // empty = next to the config
 	HistoryFormat      string `json:"history_format"`       // "txt" or "md"
@@ -52,6 +54,8 @@ func defaultConfig() Config {
 		AppendSpace:        true,
 		Sounds:             true,
 		MuteOthers:         true,
+		Bar:                "always",
+		BarPosition:        "bottom",
 		HistoryLimit:       -1,
 		HistoryFormat:      "txt",
 		HistoryName:        defaultHistoryName,
@@ -165,6 +169,9 @@ func (c Config) validate() error {
 	}
 	if !slices.Contains([]string{"auto", "gpu", "cpu"}, c.Device) {
 		return fmt.Errorf(`device: %q is not "auto", "gpu" or "cpu"`, c.Device)
+	}
+	if !c.validBar() {
+		return fmt.Errorf("bar: %q at %q is not possible", c.Bar, c.BarPosition)
 	}
 	if c.Model == "" {
 		return errors.New("model: must not be empty")

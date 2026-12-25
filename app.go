@@ -4,6 +4,7 @@ import (
 	"log"
 	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -64,13 +65,18 @@ type app struct {
 // run handles key events until the channel closes. Recordings are transcribed in order in
 // the background, so a new one can start while the last is still being worked on.
 func (a *app) run(events <-chan event) {
-	jobs := make(chan []float32, 16)
+	type job struct {
+		number int64
+		pcm    []float32
+	}
+	jobs := make(chan job, 16)
+	var cancelled atomic.Int64 // jobs up to this number are not wanted any more
 	done := make(chan struct{})
 	finished := make(chan string, 16)
 	go func() {
 		defer close(done)
-		for pcm := range jobs {
-			finished <- a.deliver(pcm)
+		for j := range jobs {
+			finished <- a.deliver(j.pcm, func() bool { return j.number > cancelled.Load() })
 		}
 	}()
 	defer func() {
@@ -80,13 +86,14 @@ func (a *app) run(events <-chan event) {
 
 	var rec recorder
 	var limit <-chan time.Time
-	pending := 0
+	var last, ended int64 // numbers of the newest job, and of the last one that is done
+	working := func() bool { return last > max(ended, cancelled.Load()) }
 	problem := ""
 	show := func() {
 		switch {
 		case rec != nil:
 			a.setState(stateRecording, "")
-		case pending > 0:
+		case working():
 			a.setState(stateWorking, "")
 		default:
 			a.setState(stateIdle, problem)
@@ -130,8 +137,8 @@ func (a *app) run(events <-chan event) {
 	stop := func() {
 		pcm := end()
 		a.play(soundStop)
-		pending++
-		jobs <- pcm
+		last++
+		jobs <- job{last, pcm}
 		show()
 	}
 	for {
@@ -145,6 +152,11 @@ func (a *app) run(events <-chan event) {
 				return
 			case ev == keyStart && rec == nil:
 				start()
+			case rec == nil && ev == keyCancel && working():
+				cancelled.Store(last)
+				a.play(soundCancel)
+				log.Print("transcription cancelled")
+				show()
 			case rec == nil:
 				// The key was pressed just as the recording ended.
 			case ev == keyCancel:
@@ -161,15 +173,22 @@ func (a *app) run(events <-chan event) {
 			log.Printf("stopped recording after %v", maxRecording)
 			stop()
 		case problem = <-finished:
-			pending--
+			ended++
 			show()
 		}
 	}
 }
 
-// deliver transcribes a recording and hands over the text. It returns a problem to show.
-func (a *app) deliver(pcm []float32) string {
+// deliver transcribes a recording and hands over the text, if it is still wanted by then. It
+// returns a problem to show.
+func (a *app) deliver(pcm []float32, wanted func() bool) string {
+	if !wanted() {
+		return ""
+	}
 	text, err := a.transcribe(pcm)
+	if !wanted() {
+		return ""
+	}
 	if err != nil {
 		log.Printf("transcribe: %v", err)
 		a.play(soundError)

@@ -66,6 +66,7 @@ func runTray(setUp bool) {
 	if err := past.importOld(filepath.Join(dir, "history.jsonl")); err != nil {
 		log.Printf("old history: %v", err)
 	}
+	screenBar := newBar(func(e event) { events <- e })
 	silence := newMuter(dir)
 	silence.Recover()
 	eng := newEngine(set.Get, logs)
@@ -143,6 +144,9 @@ func runTray(setUp bool) {
 	systray.Run(func() {
 		status := systray.AddMenuItem("", "")
 		status.Disable()
+		startItem := systray.AddMenuItem("", "")
+		stopItem := systray.AddMenuItem("", "")
+		cancelItem := systray.AddMenuItem("", "")
 		systray.AddSeparator()
 		openSetup := systray.AddMenuItem("Setup", "")
 		openHistory := systray.AddMenuItem("History", "")
@@ -159,6 +163,18 @@ func runTray(setUp bool) {
 			systray.SetIcon(trayIcons[now])
 			systray.SetTooltip(truncate("voice2text: "+text, 120))
 			status.SetTitle(truncate(text, 120))
+			for item, title := range map[*systray.MenuItem]string{
+				startItem: actionText(cfg, keyStart, now), stopItem: actionText(cfg, keyStop, now), cancelItem: actionText(cfg, keyCancel, now),
+			} {
+				item.SetTitle(title)
+			}
+			ready := setup.Ready()
+			showItem(startItem, ready && now != stateRecording)
+			showItem(stopItem, now == stateRecording)
+			showItem(cancelItem, now != stateIdle)
+			view := cfg.barView(now)
+			view.Show = view.Show && ready
+			screenBar.Update(view)
 		}
 		a.setState = func(s state, p string) {
 			cfg := set.Get()
@@ -221,9 +237,20 @@ func runTray(setUp bool) {
 			go windowsOf.open("setup")
 		}
 		go a.run(events)
+		// The menu took the focus. The text belongs where it was before.
+		fromMenu := func(e event) {
+			screenBar.returnFocus()
+			events <- e
+		}
 		go func() {
 			for {
 				select {
+				case <-startItem.ClickedCh:
+					fromMenu(keyStart)
+				case <-stopItem.ClickedCh:
+					fromMenu(keyStop)
+				case <-cancelItem.ClickedCh:
+					fromMenu(keyCancel)
 				case <-openSetup.ClickedCh:
 					windowsOf.open("setup")
 				case <-openHistory.ClickedCh:
@@ -240,6 +267,7 @@ func runTray(setUp bool) {
 		}()
 	}, func() {
 		silence.Stop()
+		screenBar.Close()
 		keys.Release()
 		windowsOf.closePage("settings")
 		windowsOf.closePage("history")
@@ -269,6 +297,36 @@ func pasteWith(keys string) error {
 		return err
 	}
 	return sendChord(c)
+}
+
+func showItem(item *systray.MenuItem, show bool) {
+	if show {
+		item.Show()
+	} else {
+		item.Hide()
+	}
+}
+
+// actionText is a menu entry with its shortcut.
+func actionText(cfg Config, e event, now state) string {
+	text, key := "Start dictation", cfg.Hotkey
+	switch e {
+	case keyStop:
+		text = "Stop dictation"
+		if cfg.Mode == "start_stop" {
+			key = cfg.StopKey
+		}
+	case keyCancel:
+		if now == stateWorking {
+			return "Cancel transcription" // the key works only while recording
+		}
+		text, key = "Cancel dictation", cfg.CancelKey
+	}
+	c, err := parseChord(key)
+	if err != nil || cfg.Mode == "hold" && e != keyCancel { // no key, or not one to press just once
+		return text
+	}
+	return text + " (" + c.label() + ")"
 }
 
 func statusText(cfg Config, s state, problem string) string {

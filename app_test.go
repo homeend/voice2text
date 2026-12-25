@@ -159,6 +159,53 @@ func say(text string) func([]float32) (string, error) {
 	return func([]float32) (string, error) { return text, nil }
 }
 
+func TestCancelTranscription(t *testing.T) {
+	var copied []string
+	states := make(chan state, 32)
+	started, goOn := make(chan bool), make(chan bool)
+	cfg := defaultConfig()
+	a := app{cfg: func() Config { return cfg }, preload: func() error { return nil }, setState: func(s state, _ string) { states <- s },
+		play: func(sound) {}, quiet: func(bool) {}, remember: func(string) {}, setRecording: func(bool) error { return nil },
+		copyText: func(s string) error { copied = append(copied, s); return nil }, paste: func(string) error { return nil },
+		record:     func(string) (recorder, error) { return fakeRecording{1}, nil },
+		transcribe: func([]float32) (string, error) { started <- true; <-goOn; return "text", nil }}
+	events, done := make(chan event), make(chan bool)
+	go func() { a.run(events); close(done) }()
+	expect := func(want ...state) {
+		t.Helper()
+		for _, s := range want {
+			select {
+			case got := <-states:
+				if got != s {
+					t.Fatalf("state %d, want %d", got, s)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("no state %d", s)
+			}
+		}
+	}
+	events <- keyStart
+	events <- keyStop
+	<-started
+	expect(stateRecording, stateWorking)
+	events <- keyCancel // while it is transcribing
+	expect(stateIdle)
+	events <- keyCancel // nothing left to cancel
+	events <- keyStart  // the next one is not affected
+	events <- keyStop
+	expect(stateRecording, stateWorking)
+	goOn <- true
+	expect(stateWorking)
+	<-started
+	goOn <- true
+	expect(stateIdle)
+	close(events)
+	<-done
+	if !reflect.DeepEqual(copied, []string{"text "}) {
+		t.Errorf("copied %q", copied)
+	}
+}
+
 func TestAppModes(t *testing.T) {
 	cases := []struct {
 		mode string

@@ -488,6 +488,50 @@ func TestDesktopSettingsFromHistory(t *testing.T) {
 	waitFor(t, "settings in front again", inFront("settings"))
 }
 
+// TestDesktopBar clicks the bar by sending it the messages of a mouse.
+func TestDesktopBar(t *testing.T) {
+	clicked := make(chan event, 4)
+	b := newBar(func(e event) { clicked <- e })
+	defer b.Close()
+	visible := func() bool { return windows.IsWindowVisible(b.window) }
+	window := openTextWindow(t)
+	time.Sleep(300 * time.Millisecond)
+	front := windows.GetForegroundWindow()
+	for _, step := range []struct {
+		state state
+		x     int // in the middle of a button, for a scale of 1
+		want  event
+	}{{stateIdle, 22, keyStart}, {stateRecording, 58, keyStop}, {stateRecording, 94, keyCancel}, {stateWorking, 58, keyCancel}} {
+		b.Update(barView{step.state, true, "bottom-right"})
+		waitFor(t, "the bar", visible)
+		time.Sleep(150 * time.Millisecond)
+		at := uintptr(float64(step.x)*b.scale) | 10<<16
+		for _, message := range []uintptr{wmMouseMove, wmButtonDown, wmButtonUp} {
+			procSendMessage.Call(uintptr(b.window), message, 0, at)
+		}
+		select {
+		case got := <-clicked:
+			if got != step.want {
+				t.Errorf("state %d: got %d, want %d", step.state, got, step.want)
+			}
+		case <-time.After(time.Second):
+			t.Errorf("state %d: the click did nothing", step.state)
+		}
+	}
+	var r rect
+	procGetWindowRect.Call(uintptr(b.window), uintptr(unsafe.Pointer(&r)))
+	info, _ := monitorAt(b.monitor)
+	if r.right > info.work.right || r.bottom > info.work.bottom || r.right < info.work.right-60 || r.bottom < info.work.bottom-60 {
+		t.Errorf("the bar is at %+v, the screen %+v", r, info.work)
+	}
+	if now := windows.GetForegroundWindow(); front == window && now != front {
+		t.Errorf("the bar took the focus: %x %q", now, windowTitle(now))
+	}
+	b.Update(barView{stateIdle, false, "bottom"})
+	waitFor(t, "the bar to hide", func() bool { return !visible() })
+	t.Logf("user window %q, remembered %q, scale %v", windowTitle(front), windowTitle(b.target), b.scale)
+}
+
 // TestDesktopChooseFolder presses the buttons of the real dialog, without the keyboard.
 func TestDesktopChooseFolder(t *testing.T) {
 	const ok, cancel = 1, 2
