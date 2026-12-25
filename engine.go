@@ -17,7 +17,7 @@ import (
 // gpuMemoryNeeded is the memory Windows must still be able to hand out before "auto" picks
 // the GPU. The Cohere model takes about 3.5 GB there, but under 1 GB on the CPU, where the
 // model file is mapped instead of copied.
-const gpuMemoryNeeded = 8 << 30
+const gpuMemoryNeeded = 6 << 30
 
 const (
 	loadTimeout       = 2 * time.Minute
@@ -55,7 +55,7 @@ func newEngine(cfg func() Config, logs io.Writer) *engine { return &engine{cfg: 
 func (e *engine) Preload() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.start(e.pickDevice())
+	return e.start("")
 }
 
 // Refresh applies changed settings to a loaded model.
@@ -65,7 +65,7 @@ func (e *engine) Refresh() {
 	if e.worker == nil {
 		return
 	}
-	if err := e.start(e.pickDevice()); err != nil {
+	if err := e.start(""); err != nil {
 		log.Printf("apply settings: %v", err)
 	}
 }
@@ -73,7 +73,7 @@ func (e *engine) Refresh() {
 func (e *engine) Transcribe(pcm []float32) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if err := e.start(e.pickDevice()); err != nil {
+	if err := e.start(""); err != nil {
 		return "", err
 	}
 	text, err := e.request(pcm)
@@ -109,6 +109,7 @@ func (e *engine) pickDevice() string {
 }
 
 // start makes sure a worker with the current settings is running. It keeps its device.
+// Without a device, the settings decide.
 func (e *engine) start(device string) error {
 	e.keepAlive()
 	if e.worker != nil && e.worker.source != sourceOf(e.cfg()) {
@@ -123,6 +124,9 @@ func (e *engine) start(device string) error {
 		default:
 			return nil
 		}
+	}
+	if device == "" {
+		device = e.pickDevice()
 	}
 	err := e.launch(device)
 	if err != nil && device == "gpu" {

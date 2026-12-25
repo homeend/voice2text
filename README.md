@@ -41,6 +41,7 @@ hold a key instead, choose and test the microphone, and more. Changes apply righ
   that is not encrypted. The log has no dictated text.
 - The windows use Microsoft Edge, or your default browser without it. They talk only to the app
   on this computer.
+
 ## Command line
 
     voice2text mics

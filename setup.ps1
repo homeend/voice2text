@@ -69,6 +69,11 @@ if ($running) {
     $running | Stop-Process -Force
     $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
 }
-Move-Item $new $exe -Force
+# Windows can hold on to the old file for a moment after the program ends.
+for ($try = 1; ; $try++) {
+    try { Copy-Item $new $exe -Force; break }
+    catch { if ($try -ge 25) { throw }; Start-Sleep -Milliseconds 200 }
+}
+Remove-Item $new
 if ($running) { Start-Process $exe }
 Write-Host "Ready: $exe$(if ($running) { ' (restarted)' })"
