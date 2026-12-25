@@ -8,7 +8,8 @@ Works on Windows and on Ubuntu.
 
 Download [voice2text.exe](https://github.com/homeend/voice2text/releases/latest/download/voice2text.exe),
 and start it. It asks which shortcuts you want, installs itself for your user (no administrator
-rights needed), and downloads the speech model (2.4 GB, once).
+rights needed), and downloads the speech model (2.4 GB, once). You can cancel the download and
+continue later. On an up-to-date Windows 11 it can also ask Windows to pin it to the taskbar.
 
 To update, download the new version and start it: it finds the installed one and offers to update
 it. Settings, history and model stay. The settings show which version you have.
@@ -113,6 +114,7 @@ of GPU memory and crashes, only the worker dies, and the same recording is retri
 | `engine.go` | Starts, replaces and stops the worker |
 | `setup.go`, `setup_*.go` | Unpacks the engine and installs what a new computer lacks |
 | `install_windows.go` | Installs, updates and uninstalls on Windows |
+| `pin_windows.go` | Asks Windows to pin the app to the taskbar |
 | `worker.go` | Calls the engine: finds speech, splits long recordings, transcribes |
 | `history.go` | Stores past transcriptions |
 | `web.go`, `ui/` | The settings and history windows |
