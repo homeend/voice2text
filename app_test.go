@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -294,4 +295,38 @@ func TestAppProblems(t *testing.T) {
 	if copied, _ := runApp(t, cfg, app{setRecording: noKeys, transcribe: say("x")}, keyStart, keyStop); copied != nil {
 		t.Errorf("no stop key: copied %q", copied)
 	}
+}
+
+func TestProblemIsForgotten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var shown string
+		a := app{
+			cfg: defaultConfig, preload: func() error { return nil }, transcribe: say(""),
+			record:       func(string) (recorder, error) { return fakeRecording{0}, nil },
+			setRecording: func(bool) error { return nil },
+			setState:     func(_ state, problem string) { shown = problem },
+			play:         func(sound) {}, quiet: func(bool) {},
+		}
+		events := make(chan event)
+		go a.run(events)
+		dictate := func() { events <- keyStart; events <- keyStart; synctest.Wait() }
+		check := func(when, want string) {
+			t.Helper()
+			synctest.Wait()
+			if shown != want {
+				t.Errorf("%s: %q, want %q", when, shown, want)
+			}
+		}
+		const silence = "Last dictation: heard nothing. Check the microphone"
+		dictate()
+		check("right after", silence)
+		time.Sleep(problemTime - 10*time.Second)
+		check("before the minute is over", silence)
+		dictate() // counts from the newest one
+		time.Sleep(20 * time.Second)
+		check("after another one", silence)
+		time.Sleep(problemTime)
+		check("later", "")
+		close(events)
+	})
 }

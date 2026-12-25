@@ -59,8 +59,8 @@ What's different from Windows:
 | **Win+F8** | Opens the history |
 
 The icon near the clock shows what's happening: white on red is ready, red on white is recording,
-and white on blue is transcribing. If something goes wrong, you hear a low tone, and hovering over the icon tells you
-why. A recording stops by itself after 5 minutes.
+and white on blue is transcribing. If something goes wrong, you hear a low tone, and for a minute
+hovering over the icon tells you why. A recording stops by itself after 5 minutes.
 
 **Without the keyboard:** a small button at the bottom of the screen starts a dictation when you
 click it. While you speak, it shows a red dot with buttons to stop and to cancel; while it

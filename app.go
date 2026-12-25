@@ -30,6 +30,9 @@ const (
 
 	// People press the key while finishing the last word.
 	recordingTail = 200 * time.Millisecond
+
+	// How long the icon tells about a failed dictation.
+	problemTime = time.Minute
 )
 
 type event int
@@ -89,6 +92,13 @@ func (a *app) run(events <-chan event) {
 	var last, ended int64 // numbers of the newest job, and of the last one that is done
 	working := func() bool { return last > max(ended, cancelled.Load()) }
 	problem := ""
+	var forget <-chan time.Time // when the problem is old news
+	setProblem := func(text string) {
+		problem, forget = text, nil
+		if text != "" {
+			forget = time.After(problemTime)
+		}
+	}
 	show := func() {
 		switch {
 		case rec != nil:
@@ -100,7 +110,7 @@ func (a *app) run(events <-chan event) {
 		}
 	}
 	start := func() {
-		problem = ""
+		setProblem("")
 		go func() {
 			if err := a.preload(); err != nil {
 				log.Printf("load model: %v", err)
@@ -115,7 +125,7 @@ func (a *app) run(events <-chan event) {
 		}
 		if err != nil {
 			log.Printf("record: %v", err)
-			problem = err.Error()
+			setProblem(err.Error())
 			a.play(soundError)
 			show()
 			return
@@ -172,8 +182,12 @@ func (a *app) run(events <-chan event) {
 		case <-limit:
 			log.Printf("stopped recording after %v", maxRecording)
 			stop()
-		case problem = <-finished:
+		case text := <-finished:
 			ended++
+			setProblem(text)
+			show()
+		case <-forget:
+			setProblem("")
 			show()
 		}
 	}
@@ -199,7 +213,7 @@ func (a *app) deliver(pcm []float32, wanted func() bool) string {
 		log.Print("no speech in the recording")
 		if peak(pcm) < 0.002 {
 			a.play(soundError)
-			return "The microphone sends almost no sound; is it on?"
+			return "Last dictation: heard nothing. Check the microphone"
 		}
 		return "No speech heard"
 	}
