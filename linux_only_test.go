@@ -210,10 +210,15 @@ func TestLinuxClipboards(t *testing.T) {
 	if err := copyText(text); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"--no-newline"}, {"--no-newline", "--primary"}} {
-		out, err := exec.Command("wl-paste", args...).Output()
+	tool := clipboardTools()[0]
+	read := [][]string{{"wl-paste", "--no-newline"}, {"wl-paste", "--no-newline", "--primary"}}
+	if tool.name == "xclip" {
+		read = [][]string{append([]string{"xclip", "-o"}, tool.normal...), append([]string{"xclip", "-o"}, tool.primary...)}
+	}
+	for _, args := range read {
+		out, err := exec.Command(args[0], args[1:]...).Output()
 		if err != nil || string(out) != text {
-			t.Errorf("wl-paste %v: %q, %v", args, out, err)
+			t.Errorf("%v: %q, %v", args, out, err)
 		}
 	}
 }
