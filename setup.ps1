@@ -60,6 +60,15 @@ foreach ($m in $wanted) {
 
 # 3. The app
 $env:CGO_ENABLED = '0'
-go -C $PSScriptRoot build -trimpath -ldflags '-s -w -H=windowsgui' -o "$dist\voice2text.exe" .
-if ($LASTEXITCODE -ne 0) { throw 'Build failed (if voice2text is running, quit it first)' }
-Write-Host "Ready: $dist\voice2text.exe"
+$exe = Join-Path $dist 'voice2text.exe'
+$new = Join-Path $dist 'voice2text-new.exe'
+go -C $PSScriptRoot build -trimpath -ldflags '-s -w -H=windowsgui' -o $new .
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+$running = @(Get-Process voice2text -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+if ($running) {
+    $running | Stop-Process -Force
+    $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+}
+Move-Item $new $exe -Force
+if ($running) { Start-Process $exe }
+Write-Host "Ready: $exe$(if ($running) { ' (restarted)' })"

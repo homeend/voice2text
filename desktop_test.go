@@ -1,14 +1,13 @@
 //go:build desktop
 
-// These tests use the real keyboard, clipboard, microphone and speech engine. They open a
-// small window for a few seconds and type only while that window is active.
+// These tests use the real keyboard, clipboard and microphone. They open a small window for a
+// few seconds and type only while that window is active, so leave the computer alone meanwhile.
 //
-//	go test -tags desktop -run Desktop -v . -wav speech.wav
+//	go test -tags desktop -run Desktop -v .
 package main
 
 import (
 	"errors"
-	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,8 +21,6 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
-
-var wavFile = flag.String("wav", "", "16 kHz mono speech to dictate")
 
 var (
 	procCreateWindow     = user32.NewProc("CreateWindowExW")
@@ -48,8 +45,8 @@ func openTextWindow(t *testing.T) windows.HWND {
 		runtime.LockOSThread()
 		thread = windows.GetCurrentThreadId()
 		class, _ := windows.UTF16PtrFromString("EDIT")
-		title, _ := windows.UTF16PtrFromString("") // an edit box's title is its text
-		const topmost, visibleOverlapped = 8, 0x10CF0000
+		title, _ := windows.UTF16PtrFromString("")       // an edit box's title is its text
+		const topmost, visibleOverlapped = 8, 0x10CF0080 // and scrolling, or the box refuses long text
 		h, _, _ := procCreateWindow.Call(topmost, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)),
 			visibleOverlapped, 200, 200, 700, 160, 0, 0, 0, 0)
 		other, _ := windows.GetWindowThreadProcessId(windows.GetForegroundWindow(), nil)
@@ -111,9 +108,18 @@ func tap(t *testing.T, window windows.HWND, shortcut string) {
 	}
 }
 
+// testHotkeys gives its shortcuts back when the test ends.
+func testHotkeys(t *testing.T, events chan event, onHistory func(windows.HWND)) *hotkeys {
+	h := newHotkeys(events, onHistory)
+	t.Cleanup(func() {
+		_ = h.do(func() error { h.release(hotkeyStart, hotkeyStop, hotkeyCancel, hotkeyHistory); return nil })
+	})
+	return h
+}
+
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(6 * time.Second)
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out: %s", what)
@@ -141,16 +147,10 @@ func desktopConfig(t *testing.T) Config {
 }
 
 func TestDesktopDictation(t *testing.T) {
-	if *wavFile == "" {
-		t.Skip("needs -wav")
-	}
-	pcm, err := readWav(*wavFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	const said = "Proszę wysłać wiadomość, że spotkanie jest jutro."
 	keepClipboard(t)
 	events := make(chan event, 16)
-	keys := newHotkeys(events, func(windows.HWND) {})
+	keys := testHotkeys(t, events, func(windows.HWND) {})
 	set := &settings{cfg: desktopConfig(t), apply: keys.Apply, onChange: func(Config) {}}
 	if err := keys.Apply(set.Get()); err != nil {
 		t.Fatal(err)
@@ -161,13 +161,11 @@ func TestDesktopDictation(t *testing.T) {
 	a := &app{
 		cfg:          set.Get,
 		preload:      func() error { return nil },
-		record:       func(string) (recorder, error) { return fakeRecording(pcm), nil },
+		record:       func(string) (recorder, error) { return fakeRecording{1}, nil },
 		setRecording: keys.SetRecording,
 		remember:     func(string) {},
 		copyText:     clipboard.WriteAll,
-		transcribe: func(pcm []float32) (string, error) {
-			return runExe(os.Getenv("VOICE2TEXT_EXE"), "transcribe", *wavFile)
-		},
+		transcribe:   say(said),
 		paste: func(keys string) error {
 			if windows.GetForegroundWindow() != window {
 				return errors.New("test window lost focus")
@@ -197,15 +195,14 @@ func TestDesktopDictation(t *testing.T) {
 		tap(t, window, stopKey)
 		expect(stateWorking)
 		expect(stateIdle)
-		waitFor(t, "pasted text", func() bool { return len(windowText(window)) > len(previous) })
-		got := strings.TrimPrefix(windowText(window), previous)
-		if len(strings.Fields(got)) < 3 || !strings.HasSuffix(got, " ") {
-			t.Errorf("unexpected text in the window: %q", got)
+		if windows.GetForegroundWindow() != window {
+			t.Skip("another window became active")
 		}
-		if copied, _ := clipboard.ReadAll(); copied != got {
+		previous += said + " "
+		waitFor(t, "pasted text", func() bool { return windowText(window) == previous })
+		if copied, _ := clipboard.ReadAll(); copied != said+" " {
 			t.Errorf("clipboard has %q", copied)
 		}
-		previous += got
 	}
 	dictate("ctrl+shift+f9") // one key
 
@@ -225,7 +222,7 @@ func TestDesktopDictation(t *testing.T) {
 	}
 
 	// A taken shortcut is refused, and the old one keeps working.
-	other := newHotkeys(make(chan event, 1), func(windows.HWND) {})
+	other := testHotkeys(t, make(chan event, 1), func(windows.HWND) {})
 	taken := desktopConfig(t)
 	taken.Hotkey, taken.HistoryKey = "ctrl+shift+f11", "none"
 	if err := other.Apply(taken); err != nil {
@@ -306,7 +303,7 @@ func TestDesktopHistory(t *testing.T) {
 	keepClipboard(t)
 	_, p := demoServer(t, "Zażółć gęślą jaźń", "Second text", "Newest text")
 	opened := make(chan windows.HWND, 1)
-	keys := newHotkeys(make(chan event, 1), func(h windows.HWND) { p.toggleHistory(h); opened <- h })
+	keys := testHotkeys(t, make(chan event, 1), func(h windows.HWND) { p.toggleHistory(h); opened <- h })
 	if err := keys.Apply(desktopConfig(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -391,9 +388,4 @@ func TestDesktopMicrophone(t *testing.T) {
 	if _, err := startRecording("no such microphone"); err == nil {
 		t.Error("an unknown microphone was accepted")
 	}
-}
-
-func runExe(exe string, args ...string) (string, error) {
-	out, err := exec.Command(exe, args...).Output()
-	return strings.TrimSpace(string(out)), err
 }
