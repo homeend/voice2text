@@ -93,17 +93,33 @@ func startProgram(name string, args ...string) bool {
 	return true
 }
 
-func onWayland() bool { return os.Getenv("WAYLAND_DISPLAY") != "" }
+// clipboardTool fills a clipboard from its standard input.
+type clipboardTool struct {
+	name            string
+	normal, primary []string
+}
+
+// clipboardTools lists what can work on this desktop, best first.
+func clipboardTools() []clipboardTool {
+	x11 := clipboardTool{"xclip", []string{"-selection", "clipboard"}, []string{"-selection", "primary"}}
+	wayland := clipboardTool{"wl-copy", []string{"--type", "text/plain"}, []string{"--type", "text/plain", "--primary"}}
+	switch {
+	case os.Getenv("WAYLAND_DISPLAY") == "":
+		return []clipboardTool{x11}
+	case strings.Contains(os.Getenv("XDG_CURRENT_DESKTOP"), "GNOME") && os.Getenv("DISPLAY") != "":
+		// On GNOME, wl-copy needs the focus for a moment and can hang without it, for
+		// example in the overview. xclip doesn't, and GNOME passes its text on to
+		// Wayland programs.
+		return []clipboardTool{x11, wayland}
+	}
+	return []clipboardTool{wayland, x11}
+}
 
 // copyText fills both clipboards: the normal one, and the one for the middle mouse button,
 // which is where terminals look on Shift+Insert.
 func copyText(text string) error {
-	name, normal, primary := "xclip", []string{"-selection", "clipboard"}, []string{"-selection", "primary"}
-	if onWayland() {
-		name, normal, primary = "wl-copy", []string{"--type", "text/plain"}, []string{"--type", "text/plain", "--primary"}
-	}
-	run := func(args []string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	run := func(name string, args []string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Stdin = strings.NewReader(text)
@@ -112,10 +128,18 @@ func copyText(text string) error {
 		}
 		return nil
 	}
-	if err := run(primary); err != nil {
-		log.Printf("second clipboard: %v", err)
+	var errs []error
+	for _, tool := range clipboardTools() {
+		err := run(tool.name, tool.normal)
+		if err == nil {
+			if err := run(tool.name, tool.primary); err != nil {
+				log.Printf("second clipboard: %v", err)
+			}
+			return nil
+		}
+		errs = append(errs, err)
 	}
-	return run(normal)
+	return errors.Join(errs...)
 }
 
 // keyboard is a virtual keyboard. Wayland has no other way to press keys in other programs.
@@ -256,12 +280,9 @@ func checkSetup(out io.Writer) error {
 	report(fmt.Sprintf("microphones %q", mics), err, "Install pulseaudio-utils")
 	level, err := microphoneLevel(cfg.Microphone)
 	report(fmt.Sprintf("recording, level %.1f%%", level*100), err, "Is a microphone connected?")
-	tool := "xclip"
-	if onWayland() {
-		tool = "wl-copy"
-	}
+	tool := clipboardTools()[0].name
 	_, err = exec.LookPath(tool)
-	report("clipboard", err, "Install wl-clipboard and xclip")
+	report("clipboard with "+tool, err, "Install wl-clipboard and xclip")
 	_, err = openKeyboard()
 	report("pasting", err, "Run install.sh again, then restart the computer")
 	_, err = gsettings("get", mediaKeys, "custom-keybindings")

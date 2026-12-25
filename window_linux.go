@@ -40,6 +40,7 @@ func (p *pages) open(page string) {
 	size := map[string][]string{"settings": {"680", "940"}, "history": {"640", "720"}}[page]
 	cmd := exec.Command("python3", "-c", pythonWindow, "voice2text "+page, p.url(page), size[0], size[1])
 	cmd.Env = append(os.Environ(), "XDG_ACTIVATION_TOKEN="+p.token, "DESKTOP_STARTUP_ID="+p.token)
+	cmd.Stderr = log.Writer()
 	p.token = ""
 	if err := cmd.Start(); err != nil {
 		log.Printf("open %s: %v", page, err)
