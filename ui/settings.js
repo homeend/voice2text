@@ -1,0 +1,69 @@
+let settings, labels, waiting = false;
+
+function show(answer) {
+  if (!answer.settings) return;
+  ({ settings, labels } = answer);
+  const mics = $("#microphone");
+  mics.replaceChildren(new Option("Windows default", ""), ...answer.microphones.map((m) => new Option(m, m)));
+  for (const input of $$("[data-setting]")) {
+    const value = settings[input.dataset.setting];
+    if (input.type === "checkbox") { input.checked = value; continue; }
+    // A value set by hand, or a microphone that isn't connected right now.
+    if (![...input.options].some((o) => o.value === String(value)))
+      input.add(new Option(input === mics ? `${value} (not connected)` : value, value));
+    input.value = value;
+  }
+  $(`[name=mode][value=${settings.mode}]`).checked = true;
+  $("#hotkey-name").textContent = { toggle: "Start and stop", start_stop: "Start", hold: "Hold to record" }[settings.mode];
+  $("#stop-row").hidden = settings.mode !== "start_stop";
+  for (const b of $$("[data-off]")) b.hidden = settings[b.dataset.off] === "none";
+  for (const b of $$("[data-key]")) b.textContent = labels[settings[b.dataset.key]] ?? "Off";
+  $("main").hidden = false;
+}
+
+async function save(change) {
+  const answer = await call("PUT", "/api/settings", change);
+  show(answer);
+  say(answer.error || "Saved", !!answer.error);
+}
+
+for (const input of $$("[data-setting]"))
+  input.addEventListener("change", () => {
+    const name = input.dataset.setting;
+    save({ [name]: input.type === "checkbox" ? input.checked : typeof settings[name] === "number" ? Number(input.value) : input.value });
+  });
+for (const radio of $$("[name=mode]"))
+  radio.addEventListener("change", () => save({ mode: radio.value }));
+for (const button of $$("[data-off]"))
+  button.addEventListener("click", () => save({ [button.dataset.off]: "none" }));
+
+for (const button of $$("[data-key]"))
+  button.addEventListener("click", async () => {
+    if (waiting) return;
+    waiting = true;
+    button.classList.add("waiting");
+    button.textContent = "Press keys";
+    say("Press the new shortcut now");
+    const { key, error } = await call("POST", "/api/capture");
+    waiting = false;
+    button.classList.remove("waiting");
+    if (key) return save({ [button.dataset.key]: key });
+    button.textContent = labels[settings[button.dataset.key]] ?? "Off";
+    say(`Not changed: ${error}`, true);
+  });
+
+$("#test").addEventListener("click", async () => {
+  $("#test").disabled = true;
+  say("Say something now");
+  const { level, error } = await call("POST", "/api/microphone-test");
+  $("#test").disabled = false;
+  if (error) say(error, true);
+  else if (level < 0.002) say("No sound. Is this microphone switched on?", true);
+  else if (level < 0.02) say("Very quiet. Speak louder or move closer", true);
+  else say(`This microphone hears you (level ${Math.round(level * 100)}%)`);
+});
+
+call("GET", "/api/settings").then((answer) => {
+  show(answer);
+  say(answer.error || "Changes are saved right away", !!answer.error);
+});

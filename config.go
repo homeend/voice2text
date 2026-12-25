@@ -16,12 +16,14 @@ type Config struct {
 	Hotkey             string `json:"hotkey"`               // for example "win+f9"
 	StopKey            string `json:"stop_key"`             // used by "start_stop"
 	CancelKey          string `json:"cancel_key"`           // or "none"
+	HistoryKey         string `json:"history_key"`          // or "none"
 	Language           string `json:"language"`             // "auto", "pl", "en", ...
 	Microphone         string `json:"microphone"`           // part of the device name; empty = Windows default
 	Device             string `json:"device"`               // "auto", "gpu" or "cpu"
 	Paste              string `json:"paste"`                // keys sent to paste, or "none" for clipboard only
 	AppendSpace        bool   `json:"append_space"`         // so consecutive dictations don't run together
 	Sounds             bool   `json:"sounds"`               //
+	HistoryLimit       int    `json:"history_limit"`        // 0 = store nothing
 	UnloadAfterMinutes int    `json:"unload_after_minutes"` // 0 = keep the model loaded
 	Model              string `json:"model"`                // file in the models folder, or a full path
 
@@ -36,11 +38,13 @@ func defaultConfig() Config {
 		Hotkey:             "win+f9",
 		StopKey:            "win+f10",
 		CancelKey:          "esc",
+		HistoryKey:         "win+f8",
 		Language:           "auto",
 		Device:             "auto",
 		Paste:              "ctrl+v",
 		AppendSpace:        true,
 		Sounds:             true,
+		HistoryLimit:       1000,
 		UnloadAfterMinutes: 15,
 		Model:              "cohere-transcribe-2.0-Q8_0.gguf",
 	}
@@ -100,20 +104,22 @@ func (c Config) validateKeys() error {
 	used := map[string]string{}
 	for _, k := range []struct {
 		name, use string
-		active    bool
+		active    bool // in the current mode
+		always    bool // not only while recording
 	}{
-		{c.Hotkey, "start", true},
-		{c.StopKey, "stop", c.activeStopKey() != ""},
-		{c.CancelKey, "cancel", true},
+		{c.Hotkey, "start", true, true},
+		{c.StopKey, "stop", c.activeStopKey() != "", false},
+		{c.CancelKey, "cancel", true, false},
+		{c.HistoryKey, "history", true, true},
 	} {
-		if k.use == "cancel" && k.name == "none" {
+		if k.name == "none" && (k.use == "cancel" || k.use == "history") {
 			continue
 		}
 		key, err := parseChord(k.name)
 		if err != nil {
 			return fmt.Errorf("%s key: %w", k.use, err)
 		}
-		if k.use == "start" && len(key.mods) == 0 && !key.rarelyTyped() {
+		if k.always && len(key.mods) == 0 && !key.rarelyTyped() {
 			return fmt.Errorf("%s alone would stop working in every other program. Add Ctrl, Shift, Alt or Win", key.label())
 		}
 		if !k.active {
@@ -144,6 +150,9 @@ func (c Config) validate() error {
 	}
 	if c.Model == "" {
 		return errors.New("model: must not be empty")
+	}
+	if c.HistoryLimit < 0 {
+		return errors.New("history_limit: must not be negative")
 	}
 	if c.UnloadAfterMinutes < 0 {
 		return errors.New("unload_after_minutes: must not be negative")

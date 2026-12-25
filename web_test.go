@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -15,9 +16,12 @@ type settingsAnswer struct {
 	Labels      map[string]string
 	Microphones []string
 	Key, Error  string
+	Level       float64
+	Target      string
+	Entries     []struct{ ID, Text string }
 }
 
-func testServer(t *testing.T) (*settingsServer, func(method, path, body string) settingsAnswer) {
+func testServer(t *testing.T) (*webServer, func(method, path, body string) settingsAnswer) {
 	cfg := defaultConfig()
 	cfg.dir = t.TempDir()
 	set := &settings{cfg: cfg, onChange: func(Config) {}, apply: func(c Config) error {
@@ -26,10 +30,13 @@ func testServer(t *testing.T) (*settingsServer, func(method, path, body string) 
 		}
 		return nil
 	}}
-	s := &settingsServer{
+	s := &webServer{
 		settings: set, token: "secret",
 		microphones: func() []string { return []string{"<Mic>"} },
 		capture:     func(context.Context) (string, error) { return "ctrl+shift+d", nil },
+		listen:      func(string) (float64, error) { return 0.5, nil },
+		history:     &history{path: filepath.Join(cfg.dir, "history.jsonl")},
+		pasteTarget: func() string { return "Notepad" },
 	}
 	return s, func(method, path, body string) (a settingsAnswer) {
 		t.Helper()
@@ -79,10 +86,10 @@ func withoutDir(c Config) Config { c.dir = ""; return c }
 func TestSettingsPageNeedsToken(t *testing.T) {
 	s, _ := testServer(t)
 	for _, r := range []*http.Request{
-		httptest.NewRequest("GET", "/", nil),
-		httptest.NewRequest("GET", "/?token=wrong", nil),
 		httptest.NewRequest("GET", "/api/settings?token=secret", nil),
 		httptest.NewRequest("PUT", "/api/settings", strings.NewReader(`{"mode":"hold"}`)),
+		httptest.NewRequest("GET", "/api/history", nil),
+		httptest.NewRequest("DELETE", "/api/history", nil),
 	} {
 		w := httptest.NewRecorder()
 		s.handler().ServeHTTP(w, r)
@@ -92,5 +99,47 @@ func TestSettingsPageNeedsToken(t *testing.T) {
 	}
 	if s.settings.Get().Mode != "toggle" {
 		t.Error("a request without the token changed the settings")
+	}
+	for _, page := range []string{"settings.html", "history.html", "common.js", "history.js", "settings.css"} {
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, httptest.NewRequest("GET", "/"+page, nil))
+		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "secret") {
+			t.Errorf("%s: got %d", page, w.Code)
+		}
+	}
+}
+
+func TestHistoryPage(t *testing.T) {
+	s, call := testServer(t)
+	var copied string
+	pasted := make(chan bool, 1)
+	s.copyText = func(text string) error { copied = text; return nil }
+	s.pasteBack = func() { pasted <- true }
+	for _, text := range []string{"one", "two", "three"} {
+		if err := s.history.Add(text, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := call("GET", "/api/history", "")
+	if len(a.Entries) != 3 || a.Entries[0].Text != "three" || a.Target != "Notepad" {
+		t.Fatalf("got %+v", a)
+	}
+	if r := call("POST", "/api/history/"+a.Entries[1].ID+"/copy", ""); r.Error != "" || copied != "two" || len(pasted) != 0 {
+		t.Errorf("copy: %+v, copied %q", r, copied)
+	}
+	if r := call("POST", "/api/history/"+a.Entries[2].ID+"/paste", ""); r.Error != "" || copied != "one" || !<-pasted {
+		t.Errorf("paste: %+v, copied %q", r, copied)
+	}
+	if r := call("DELETE", "/api/history/"+a.Entries[0].ID, ""); len(r.Entries) != 2 || r.Entries[0].Text != "two" {
+		t.Errorf("delete: %+v", r)
+	}
+	if r := call("POST", "/api/history/"+a.Entries[0].ID+"/copy", ""); r.Error == "" {
+		t.Error("a deleted text was copied")
+	}
+	if r := call("DELETE", "/api/history", ""); len(r.Entries) != 0 || r.Error != "" {
+		t.Errorf("delete all: %+v", r)
+	}
+	if r := call("POST", "/api/microphone-test", ""); r.Level != 0.5 {
+		t.Errorf("microphone test: %+v", r)
 	}
 }

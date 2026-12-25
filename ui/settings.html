@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>voice2text settings</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<main hidden>
+  <h2>How to record</h2>
+  <div class="panel" role="radiogroup" aria-label="How to record">
+    <label class="row choice"><input type="radio" name="mode" value="toggle">
+      <span>One key<span class="hint">Press it to start, press it again to stop</span></span></label>
+    <label class="row choice"><input type="radio" name="mode" value="start_stop">
+      <span>Two keys<span class="hint">One key starts, another one stops</span></span></label>
+    <label class="row choice"><input type="radio" name="mode" value="hold">
+      <span>Hold<span class="hint">Hold the key while you speak</span></span></label>
+  </div>
+
+  <h2>Keys</h2>
+  <div class="panel">
+    <div class="row"><span id="hotkey-name"></span>
+      <button class="key" data-key="hotkey" aria-describedby="hotkey-name"></button></div>
+    <div class="row" id="stop-row"><span id="stop-name">Stop</span>
+      <button class="key" data-key="stop_key" aria-describedby="stop-name"></button></div>
+    <div class="row"><span id="cancel-name">Cancel<span class="hint">Throws the recording away. Works only while recording</span></span>
+      <span class="controls"><button data-off="cancel_key">Turn off</button>
+      <button class="key" data-key="cancel_key" aria-describedby="cancel-name"></button></span></div>
+    <div class="row"><span id="history-name">Open history</span>
+      <span class="controls"><button data-off="history_key">Turn off</button>
+      <button class="key" data-key="history_key" aria-describedby="history-name"></button></span></div>
+  </div>
+
+  <h2>Speech</h2>
+  <div class="panel">
+    <div class="row"><label for="microphone">Microphone</label>
+      <span class="controls"><button id="test">Test</button>
+      <select id="microphone" data-setting="microphone"></select></span></div>
+    <label class="row">Language
+      <select data-setting="language">
+        <option value="auto">Detect automatically</option>
+        <option value="pl">Polish</option><option value="en">English</option>
+        <option value="ar">Arabic</option><option value="zh">Chinese</option>
+        <option value="nl">Dutch</option><option value="fr">French</option>
+        <option value="de">German</option><option value="el">Greek</option>
+        <option value="it">Italian</option><option value="ja">Japanese</option>
+        <option value="ko">Korean</option><option value="pt">Portuguese</option>
+        <option value="es">Spanish</option><option value="vi">Vietnamese</option>
+      </select></label>
+  </div>
+
+  <h2>Text</h2>
+  <div class="panel">
+    <label class="row"><span>Paste with<span class="hint">The text is always put in the clipboard too</span></span>
+      <select data-setting="paste">
+        <option value="ctrl+v">Ctrl+V</option>
+        <option value="ctrl+shift+v">Ctrl+Shift+V</option>
+        <option value="shift+insert">Shift+Insert</option>
+        <option value="none">Don't paste, only copy</option>
+      </select></label>
+    <label class="row"><span>Add a space at the end<span class="hint">So the next dictation doesn't run into this one</span></span>
+      <input type="checkbox" data-setting="append_space"></label>
+    <label class="row"><span>Keep in history<span class="hint">Stored only on this computer</span></span>
+      <select data-setting="history_limit">
+        <option value="100">Last 100 texts</option><option value="1000">Last 1,000 texts</option>
+        <option value="10000">Last 10,000 texts</option><option value="0">Nothing new</option>
+      </select></label>
+    <label class="row">Play sounds <input type="checkbox" data-setting="sounds"></label>
+  </div>
+
+  <h2>Speech model</h2>
+  <div class="panel">
+    <label class="row">Run on
+      <select data-setting="device">
+        <option value="auto">Graphics card if there's memory</option>
+        <option value="gpu">Graphics card (faster)</option>
+        <option value="cpu">Processor (uses less memory)</option>
+      </select></label>
+    <label class="row"><span>Free its memory when unused for<span class="hint">It loads again when you start recording</span></span>
+      <select data-setting="unload_after_minutes">
+        <option value="5">5 minutes</option><option value="15">15 minutes</option>
+        <option value="60">1 hour</option><option value="0">Never</option>
+      </select></label>
+  </div>
+</main>
+<div id="status" role="status">Loading</div>
+<script src="common.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

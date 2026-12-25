@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>voice2text history</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="history.css">
+</head>
+<body>
+<header>
+  <input type="search" id="search" placeholder="Search" aria-label="Search the history" autofocus autocomplete="off" spellcheck="false">
+  <button id="clear">Delete all</button>
+</header>
+<main id="list" aria-label="Transcriptions, newest first"></main>
+<p id="empty" hidden></p>
+<div id="status" role="status">Loading</div>
+<template id="entry">
+  <article class="panel">
+    <div class="top"><time></time>
+      <span class="actions"><button data-action="paste">Paste</button><button data-action="copy">Copy</button><button data-action="delete">Delete</button></span></div>
+    <p></p>
+  </article>
+</template>
+<script src="common.js"></script>
+<script src="history.js"></script>
+</body>
+</html>

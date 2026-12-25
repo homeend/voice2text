@@ -119,6 +119,7 @@ func runApp(t *testing.T, cfg Config, a app, keys ...event) (copied, pasted []st
 	a.preload = func() error { return nil }
 	a.setState = func(state, string) {}
 	a.play = func(sound) {}
+	a.remember = func(string) {}
 	a.copyText = func(s string) error { copied = append(copied, s); return nil }
 	a.paste = func(keys string) error { pasted = append(pasted, keys); return nil }
 	if a.record == nil {

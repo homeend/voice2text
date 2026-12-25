@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"log"
-	"os/exec"
 	"path/filepath"
 	"sync"
-	"unsafe"
+	"time"
 
 	"fyne.io/systray"
 	"github.com/atotto/clipboard"
-	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 func runTray() {
@@ -32,13 +29,38 @@ func runTray() {
 		showError(err.Error())
 		return
 	}
+	past, err := openHistory(filepath.Join(dir, "history.jsonl"))
+	if err != nil {
+		showError(err.Error())
+		return
+	}
+	server := &webServer{}
+	windowsOf := &pages{dir: dir, url: server.url}
 	events := make(chan event, 16)
-	keys := newHotkeys(events)
+	keys := newHotkeys(events, windowsOf.toggleHistory)
 	set := &settings{cfg: cfg, apply: keys.Apply}
 	eng := newEngine(set.Get, logs)
-	server := &settingsServer{settings: set, microphones: microphones, capture: captureChord}
-	url, err := server.listen()
-	if err != nil {
+	play := func(s sound) {
+		if set.Get().Sounds {
+			playSound(s)
+		}
+	}
+	*server = webServer{
+		settings: set, history: past, microphones: microphones, listen: microphoneLevel,
+		capture: captureChord, copyText: clipboard.WriteAll,
+		pasteTarget: windowsOf.targetTitle, closePage: closePage,
+		pasteBack: func() {
+			paste := set.Get().Paste
+			if paste == "none" { // here the user did ask to paste
+				paste = defaultConfig().Paste
+			}
+			if err := windowsOf.pasteBack(paste); err != nil {
+				log.Printf("paste from history: %v", err)
+				play(soundError)
+			}
+		},
+	}
+	if err := server.start(); err != nil {
 		showError(err.Error())
 		return
 	}
@@ -51,9 +73,10 @@ func runTray() {
 		setRecording: keys.SetRecording,
 		copyText:     clipboard.WriteAll,
 		paste:        pasteWith,
-		play: func(s sound) {
-			if set.Get().Sounds {
-				playSound(s)
+		play:         play,
+		remember: func(text string) {
+			if err := past.Add(text, set.Get().HistoryLimit); err != nil {
+				log.Printf("history: %v", err)
 			}
 		},
 	}
@@ -62,6 +85,7 @@ func runTray() {
 		status := systray.AddMenuItem("", "")
 		status.Disable()
 		systray.AddSeparator()
+		openHistory := systray.AddMenuItem("History", "")
 		openSettings := systray.AddMenuItem("Settings", "")
 		openLogFile := systray.AddMenuItem("Open log", "")
 		systray.AddSeparator()
@@ -91,12 +115,12 @@ func runTray() {
 		}
 		a.setState(stateIdle, "")
 
-		systray.SetOnTapped(func() { go openSettingsWindow(url, dir) })
+		systray.SetOnTapped(func() { go windowsOf.open("settings") })
 		if err := keys.Apply(cfg); err != nil {
 			a.setState(stateIdle, err.Error())
 			log.Printf("shortcuts: %v", err)
 			go func() {
-				openSettingsWindow(url, dir)
+				windowsOf.open("settings")
 				showError(err.Error() + ".\n\nChoose another shortcut in the settings.")
 			}()
 		}
@@ -110,8 +134,11 @@ func runTray() {
 		go func() {
 			for {
 				select {
+				case <-openHistory.ClickedCh:
+					windowsOf.setTarget(0) // the last window was the taskbar
+					windowsOf.open("history")
 				case <-openSettings.ClickedCh:
-					openSettingsWindow(url, dir)
+					windowsOf.open("settings")
 				case <-openLogFile.ClickedCh:
 					startProgram("notepad.exe", filepath.Join(dir, appName+".log"))
 				case <-quit.ClickedCh:
@@ -121,7 +148,8 @@ func runTray() {
 			}
 		}()
 	}, func() {
-		closeSettingsWindow()
+		closePage("settings")
+		closePage("history")
 		eng.Unload()
 	})
 }
@@ -155,61 +183,6 @@ func statusText(cfg Config, s state, problem string) string {
 		return "Hold " + name(cfg.Hotkey) + " and speak"
 	}
 	return "Press " + name(cfg.Hotkey) + " to start"
-}
-
-func pasteWith(keys string) error {
-	c, err := parseChord(keys)
-	if err != nil {
-		return err
-	}
-	return sendChord(c)
-}
-
-func settingsWindow() windows.HWND {
-	title, err := windows.UTF16PtrFromString(settingsTitle)
-	if err != nil {
-		return 0
-	}
-	h, _, _ := user32.NewProc("FindWindowW").Call(0, uintptr(unsafe.Pointer(title)))
-	return windows.HWND(h)
-}
-
-// openSettingsWindow shows the settings page in an Edge window without browser controls, or
-// in the default browser if Edge is missing.
-func openSettingsWindow(url, dir string) {
-	if h := settingsWindow(); h != 0 {
-		const restore = 9
-		user32.NewProc("ShowWindow").Call(uintptr(h), restore)
-		user32.NewProc("SetForegroundWindow").Call(uintptr(h))
-		return
-	}
-	const appPath = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`
-	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, appPath, registry.QUERY_VALUE); err == nil {
-		defer k.Close()
-		if edge, _, err := k.GetStringValue(""); err == nil && startProgram(edge, "--app="+url,
-			"--user-data-dir="+filepath.Join(dir, "settings-window"), "--window-size=660,900",
-			"--no-first-run", "--no-default-browser-check") {
-			return
-		}
-	}
-	startProgram("rundll32.exe", "url.dll,FileProtocolHandler", url)
-}
-
-func closeSettingsWindow() {
-	if h := settingsWindow(); h != 0 {
-		const wmClose = 0x10
-		user32.NewProc("PostMessageW").Call(uintptr(h), wmClose, 0, 0)
-	}
-}
-
-func startProgram(name string, args ...string) bool {
-	cmd := exec.Command(name, args...)
-	if err := cmd.Start(); err != nil {
-		log.Printf("start %s: %v", name, err)
-		return false
-	}
-	go cmd.Wait()
-	return true
 }
 
 func truncate(s string, n int) string {
@@ -252,4 +225,14 @@ func circleIcon(r, g, b byte) []byte {
 	put(make([]uint32, 6))
 	ico.Write(pixels.Bytes())
 	return ico.Bytes()
+}
+
+// microphoneLevel records for a moment and returns the peak level. The sound is not kept.
+func microphoneLevel(microphone string) (float64, error) {
+	r, err := startRecording(microphone)
+	if err != nil {
+		return 0, err
+	}
+	time.Sleep(2500 * time.Millisecond)
+	return peak(r.Stop()), nil
 }

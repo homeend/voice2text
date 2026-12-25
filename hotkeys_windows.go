@@ -40,6 +40,7 @@ const (
 	hotkeyStart = iota + 1
 	hotkeyStop
 	hotkeyCancel
+	hotkeyHistory
 	hotkeyCount
 )
 
@@ -49,14 +50,16 @@ type hotkeys struct {
 	thread uint32
 	calls  chan func()
 	events chan<- event
+	// onHistory gets the window that was active when the history key was pressed.
+	onHistory func(active windows.HWND)
 
 	// Used only on the hotkey thread, which is the one Windows sends the presses to.
 	keys      [hotkeyCount]*chord
 	recording bool
 }
 
-func newHotkeys(events chan<- event) *hotkeys {
-	h := &hotkeys{calls: make(chan func(), 16), events: events}
+func newHotkeys(events chan<- event, onHistory func(windows.HWND)) *hotkeys {
+	h := &hotkeys{calls: make(chan func(), 16), events: events, onHistory: onHistory}
 	started := make(chan struct{})
 	go h.loop(started)
 	<-started
@@ -95,6 +98,8 @@ func (h *hotkeys) loop(started chan<- struct{}) {
 			h.send(keyStop)
 		case hotkeyCancel:
 			h.send(keyCancel)
+		case hotkeyHistory:
+			go h.onHistory(windows.GetForegroundWindow())
 		}
 	}
 }
@@ -123,6 +128,7 @@ func (h *hotkeys) Apply(cfg Config) error {
 	var keys [hotkeyCount]*chord
 	for id, name := range map[int]string{
 		hotkeyStart: cfg.Hotkey, hotkeyStop: cfg.activeStopKey(), hotkeyCancel: cfg.CancelKey,
+		hotkeyHistory: cfg.HistoryKey,
 	} {
 		if name == "" || name == "none" {
 			continue
@@ -135,14 +141,15 @@ func (h *hotkeys) Apply(cfg Config) error {
 	}
 	return h.do(func() error {
 		old := h.keys
-		h.release(hotkeyStart, hotkeyStop, hotkeyCancel)
+		h.release(hotkeyStart, hotkeyStop, hotkeyCancel, hotkeyHistory)
 		h.keys = keys
 		// Taking all of them now finds conflicts before a recording depends on them.
-		err := h.take(hotkeyStart, hotkeyStop, hotkeyCancel)
+		err := h.take(hotkeyStart, hotkeyStop, hotkeyCancel, hotkeyHistory)
 		if err != nil {
-			h.release(hotkeyStart, hotkeyStop, hotkeyCancel)
+			h.release(hotkeyStart, hotkeyStop, hotkeyCancel, hotkeyHistory)
 			h.keys = old
 			_ = h.take(hotkeyStart)
+			_ = h.take(hotkeyHistory)
 			if h.recording {
 				_ = h.take(hotkeyStop, hotkeyCancel)
 			}

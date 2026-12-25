@@ -48,6 +48,7 @@ type app struct {
 	record     func(microphone string) (recorder, error)
 	// setRecording switches the stop and cancel keys on and off.
 	setRecording func(bool) error
+	remember     func(string)
 	copyText     func(string) error
 	paste        func(keys string) error
 	setState     func(state, string)
@@ -175,6 +176,7 @@ func (a *app) deliver(pcm []float32) string {
 		}
 		return "No speech heard"
 	}
+	a.remember(text)
 	cfg := a.cfg()
 	if cfg.AppendSpace {
 		text += " "
