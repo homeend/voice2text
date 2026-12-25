@@ -69,6 +69,11 @@ try {
     if ($System -eq 'windows') {
         $output = Join-Path $dist 'voice2text.exe'
         $flags += ' -H=windowsgui'
+        # Windows can't replace a program that is running, but it can rename it.
+        Remove-Item (Join-Path $dist 'voice2text-old*.exe') -ErrorAction SilentlyContinue
+        if (Test-Path $output) {
+            try { Remove-Item $output } catch { Rename-Item $output "voice2text-old-$(Get-Random).exe" }
+        }
     } else {
         $folder = Join-Path $dist 'voice2text-linux'
         if (Test-Path $folder) { Remove-Item $folder -Recurse }

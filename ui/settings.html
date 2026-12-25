@@ -11,7 +11,7 @@
 </head>
 <body>
 <main hidden>
-  <h2>How to record</h2>
+  <h2>How to record <span id="version"></span></h2>
   <div class="panel" role="radiogroup" aria-label="How to record">
     <label class="row choice"><input type="radio" name="mode" value="toggle">
       <span>One key<span class="hint">Press it to start, press it again to stop</span></span></label>
@@ -86,8 +86,6 @@
         <option value="60">1 hour</option><option value="0">Never</option>
       </select></label>
   </div>
-
-  <p id="version" class="hint"></p>
 </main>
 <div id="status" role="status">Loading</div>
 <script src="common.js"></script>

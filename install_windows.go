@@ -320,11 +320,7 @@ func installFirst() bool {
 	if sameFile(source, p.exe()) {
 		return false
 	}
-	name, _ := windows.UTF16PtrFromString(instanceName(" installer"))
-	if _, err := windows.CreateMutex(nil, false, name); errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		if h := anyPageWindow("install"); h != 0 {
-			procSetForegroundWindow.Call(uintptr(h))
-		}
+	if !claimInstaller() {
 		return true
 	}
 	dir := dataDir()
@@ -342,6 +338,24 @@ func installFirst() bool {
 	w.pages.open("install")
 	w.wait()
 	return true
+}
+
+// claimInstaller returns false if the install window is open already, and brings it to the front.
+func claimInstaller() bool {
+	name, _ := windows.UTF16PtrFromString(instanceName(" installer"))
+	for range 100 {
+		h, err := windows.CreateMutex(nil, false, name)
+		if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+			return true
+		}
+		windows.CloseHandle(h)
+		if h := anyPageWindow("install"); h != 0 {
+			procSetForegroundWindow.Call(uintptr(h))
+			return false
+		}
+		time.Sleep(100 * time.Millisecond) // its window is just opening, or was just closed
+	}
+	return false
 }
 
 // installWindow answers the page that installs the app.
@@ -388,6 +402,9 @@ func (w *installWindow) routes(api *http.ServeMux) {
 	})
 	// This answer never ends, so the connection shows that the page is open.
 	api.HandleFunc("GET /api/install/open", func(rw http.ResponseWriter, r *http.Request) {
+		if w.viewers == nil {
+			return // nobody waits for the page to close
+		}
 		w.viewers <- 1
 		defer func() { w.viewers <- -1 }()
 		<-r.Context().Done()

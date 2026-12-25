@@ -12,7 +12,7 @@ h2:first-child { margin-top: 0; }
 .choice:last-child, .choice:has(+ [hidden]) { border-radius: 0 0 7px 7px; }
 input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; flex: none; }
 select { width: 260px; }
-#version { margin: 16px 0 0; text-align: center; user-select: text; }
+#version { float: right; color: var(--muted); font-size: 13px; font-weight: 400; }
 .controls { display: flex; gap: 8px; flex: none; }
 .key { min-width: 150px; font-weight: 600; }
 .key.waiting { border-color: var(--accent); color: var(--accent); }

@@ -418,6 +418,59 @@ func TestDesktopSetup(t *testing.T) {
 	waitFor(t, "setup window to close by its button", func() bool { return !p.isOpen("setup") })
 }
 
+func TestDesktopInstall(t *testing.T) {
+	if pageWindow("install") != 0 {
+		t.Skip("an install window is open")
+	}
+	setVersion(t, "v1.0.0")
+	_, p := demoServer(t)
+	source := filepath.Join(t.TempDir(), "voice2text.exe")
+	if err := os.WriteFile(source, []byte("program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := &installWindow{place: testPlace(t), source: source, pages: p, viewers: make(chan int),
+		stop: func() error { return nil }, start: func(string, ...string) bool { return true }}
+	s := &webServer{routes: w.routes, closePage: p.closePage}
+	p.url = s.url
+	if err := s.start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan bool)
+	go func() { w.wait(); close(ended) }()
+	t.Cleanup(func() { p.closePage("install") })
+	openTextWindow(t)
+	p.open("install")
+	waitFor(t, "install window", func() bool {
+		h := pageWindow("install")
+		return h != 0 && windows.GetForegroundWindow() == h
+	})
+	time.Sleep(700 * time.Millisecond)
+	window := pageWindow("install")
+	for range 2 {
+		tap(t, window, "tab") // Start menu, desktop
+	}
+	tap(t, window, "space") // no desktop shortcut
+	tap(t, window, "tab")
+	tap(t, window, "space") // start with Windows
+	tap(t, window, "tab")
+	tap(t, window, "space") // Install
+	waitFor(t, "the installation", func() bool { return w.place.version() == "v1.0.0" })
+	if got := w.place.wanted(); !got["start"] || got["desktop"] || !got["startup"] {
+		t.Errorf("shortcuts: %v", got)
+	}
+	select {
+	case <-ended:
+		t.Error("the installer ended while its window was open")
+	default:
+	}
+	p.closePage("install")
+	select {
+	case <-ended:
+	case <-time.After(6 * time.Second):
+		t.Error("the installer goes on without its window")
+	}
+}
+
 // TestDesktopScreens saves pictures of the pages, made by an invisible Edge.
 func TestDesktopScreens(t *testing.T) {
 	dir := os.Getenv("VOICE2TEXT_SCREENS")
@@ -445,6 +498,12 @@ func TestDesktopScreens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	setVersion(t, "v1.0.0")
+	place := testPlace(t)
+	installing := &webServer{routes: (&installWindow{place: place, pages: p}).routes}
+	if err := installing.start(); err != nil {
+		t.Fatal(err)
+	}
 	for _, screen := range []struct {
 		name, page, size string
 		setup            *installer
@@ -455,11 +514,29 @@ func TestDesktopScreens(t *testing.T) {
 		{"setup-working", "setup", "560,480", &installer{parts: []part{{essential: true}}, running: true, status: []partStatus{model}}},
 		{"setup-failed", "setup", "560,480", &installer{status: []partStatus{refused, done}}},
 		{"setup-done", "setup", "560,480", &installer{status: []partStatus{done}}},
+		{"install", "install", "560,480", nil},
+		{"install-update", "install", "560,480", nil},
 	} {
+		if screen.name == "install-update" {
+			if err := os.MkdirAll(place.dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(place.exe(), nil, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := place.register(); err != nil {
+				t.Fatal(err)
+			}
+			version = "v1.1.0"
+		}
 		s.setup = screen.setup
+		address := s.url(screen.page)
+		if screen.page == "install" {
+			address = installing.url(screen.page)
+		}
 		out, err := exec.Command(edge, "--headless", "--disable-gpu", "--hide-scrollbars", "--window-size="+screen.size,
 			"--user-data-dir="+filepath.Join(p.dir, screen.name), "--virtual-time-budget=3000",
-			"--screenshot="+filepath.Join(dir, screen.name+".png"), s.url(screen.page)).CombinedOutput()
+			"--screenshot="+filepath.Join(dir, screen.name+".png"), address).CombinedOutput()
 		if err != nil {
 			t.Errorf("%s: %v %s", screen.name, err, out)
 		}

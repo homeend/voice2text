@@ -7,15 +7,18 @@ Works on Windows and on Ubuntu.
 ## Set up on Windows
 
 Download [voice2text.exe](https://github.com/homeend/voice2text/releases/latest/download/voice2text.exe),
-put it where it can stay, and start it. A window opens and downloads the speech model (2.4 GB,
-once). Nothing else needs to be installed.
+and start it. It asks which shortcuts you want, installs itself for your user (no administrator
+rights needed), and downloads the speech model (2.4 GB, once).
+
+To update, download the new version and start it: it finds the installed one and offers to update
+it. Settings, history and model stay. The settings show which version you have.
 
 Windows may warn about an unknown publisher, because the program is not signed: choose
 **More info**, then **Run anyway**.
 
-To start it with Windows, press Win+R, open `shell:startup` and put a shortcut to it there.
-
-To remove it with its settings, history and model, run [remove.cmd](windows/remove.cmd).
+To remove it, use **Installed apps** in the Windows settings. It asks whether to delete your
+settings, history and model too. [remove.cmd](windows/remove.cmd) also removes copies from before
+version 0.1.3, which had no installer.
 
 ## Set up on Ubuntu
 
@@ -69,13 +72,17 @@ hold a key instead, choose and test the microphone, and more. Changes apply righ
 - Windows doesn't let normal programs paste into ones running as administrator. The text is
   still in the clipboard.
 - Pasting replaces what was in the clipboard.
-- On Windows, settings, history, log and models are in `%LOCALAPPDATA%\voice2text`. The history is plain text
+- On Windows, the program is in `%LOCALAPPDATA%\Programs\voice2text`, and settings, history, log
+  and models are in `%LOCALAPPDATA%\voice2text`. The history is plain text
   that is not encrypted. The log has no dictated text.
 - On Windows, the settings and history windows use Microsoft Edge, or your default browser
   without it. They talk only to the app on this computer.
 
 ## Command line
 
+    voice2text install                (Windows: installs or updates without asking)
+    voice2text uninstall              (Windows: --quiet asks nothing and keeps your data, --data deletes it too)
+    voice2text start                  (runs without installing, and gets what is missing)
     voice2text setup                  (gets what is missing, without a window)
     voice2text version
     voice2text mics
@@ -84,8 +91,8 @@ hold a key instead, choose and test the microphone, and more. Changes apply righ
 
 ## Build it yourself
 
-You need Go, but no C compiler. On Windows, `setup.ps1` builds `dist\voice2text.exe`, gets the
-speech model and restarts the app. `build.ps1 -System linux` builds the Linux package.
+You need Go, but no C compiler. On Windows, `setup.ps1` builds `dist\voice2text.exe` and
+installs it. `build.ps1 -System linux` builds the Linux package.
 
 GitHub builds and tests every change, then sets both downloads up on empty computers and
 transcribes a sentence there. To publish a new version:
@@ -105,6 +112,7 @@ of GPU memory and crashes, only the worker dies, and the same recording is retri
 | `app.go` | Turns key presses into recordings, and recordings into pasted text |
 | `engine.go` | Starts, replaces and stops the worker |
 | `setup.go`, `setup_*.go` | Unpacks the engine and installs what a new computer lacks |
+| `install_windows.go` | Installs, updates and uninstalls on Windows |
 | `worker.go` | Calls the engine: finds speech, splits long recordings, transcribes |
 | `history.go` | Stores past transcriptions |
 | `web.go`, `ui/` | The settings and history windows |

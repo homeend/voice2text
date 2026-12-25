@@ -40,7 +40,10 @@ func pageWindow(page string) windows.HWND {
 	if err != nil {
 		return 0
 	}
-	h, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(title)))
+	// The class of Edge's windows. Explorer can keep a stand-in with the same title long after
+	// a window is gone, if Edge crashed.
+	class, _ := windows.UTF16PtrFromString("Chrome_WidgetWin_1")
+	h, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)))
 	return windows.HWND(h)
 }
 
@@ -54,10 +57,17 @@ func anyPageWindow(page string) windows.HWND {
 		if h, _, _ = procFindWindowEx.Call(0, h, 0, 0); h == 0 {
 			return 0
 		}
-		if strings.HasPrefix(windowTitle(windows.HWND(h)), "voice2text "+page+" ") && windows.IsWindowVisible(windows.HWND(h)) {
+		if strings.HasPrefix(windowTitle(windows.HWND(h)), "voice2text "+page+" ") && windows.IsWindowVisible(windows.HWND(h)) &&
+			!strings.HasPrefix(windowClass(windows.HWND(h)), "Windows.Internal.") {
 			return windows.HWND(h)
 		}
 	}
+}
+
+func windowClass(h windows.HWND) string {
+	var class [256]uint16
+	_, _ = windows.GetClassName(h, &class[0], int32(len(class)))
+	return windows.UTF16ToString(class[:])
 }
 
 func windowTitle(h windows.HWND) string {
