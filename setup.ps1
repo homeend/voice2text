@@ -28,8 +28,8 @@ if (-not (Test-Path "$engine\transcribe.dll")) {
     New-Item -ItemType Directory -Force $unpacked, $engine | Out-Null
     & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $unpacked
     if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the speech engine' }
-    Get-ChildItem $unpacked -Recurse -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -match 'LICENSE|NOTICE' } |
-        Copy-Item -Destination $engine
+    Get-ChildItem $unpacked -Recurse -Filter '*.dll' | Copy-Item -Destination $engine
+    Get-ChildItem $unpacked -Recurse -Directory -Filter licenses | Copy-Item -Destination $engine -Recurse
     Remove-Item $unpacked -Recurse
     Remove-Item $archive
 }

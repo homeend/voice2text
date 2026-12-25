@@ -57,18 +57,18 @@ func testServer(t *testing.T) (*webServer, func(method, path, body string) setti
 func TestSettingsPageChangesConfig(t *testing.T) {
 	s, call := testServer(t)
 	a := call("GET", "/api/settings", "")
-	if a.Settings.Hotkey != "win+f9" || a.Labels["win+f9"] != "Win+F9" || a.Labels["esc"] != "Esc" || a.Microphones[0] != "<Mic>" {
+	if a.Settings.Hotkey != "win+f9" || a.Labels["win+f9"] != winLabel+"+F9" || a.Microphones[0] != "<Mic>" {
 		t.Errorf("got %+v", a)
 	}
-	a = call("PUT", "/api/settings", `{"mode":"start_stop","stop_key":"space"}`)
+	a = call("PUT", "/api/settings", `{"mode":"start_stop","stop_key":"ctrl+space"}`)
 	if a.Error != "" || a.Settings.Mode != "start_stop" || a.Settings.Hotkey != "win+f9" {
 		t.Errorf("got %+v", a)
 	}
 	saved, err := loadConfig(s.settings.cfg.dir)
-	if err != nil || saved != s.settings.Get() || saved.StopKey != "space" {
+	if err != nil || saved != s.settings.Get() || saved.StopKey != "ctrl+space" {
 		t.Errorf("saved %+v, %v", saved, err)
 	}
-	for _, bad := range []string{`{"hotkey":"ctrl+f5"}`, `{"stop_key":"esc"}`, `{"hotkey":"q"}`, `{"other":1}`, `{`} {
+	for _, bad := range []string{`{"hotkey":"ctrl+f5"}`, `{"stop_key":"win+f8"}`, `{"hotkey":"q"}`, `{"other":1}`, `{`} {
 		if a := call("PUT", "/api/settings", bad); a.Error == "" || a.Settings != withoutDir(saved) {
 			t.Errorf("%s: got %+v", bad, a)
 		}

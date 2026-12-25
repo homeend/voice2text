@@ -66,7 +66,7 @@ unpacked="$(mktemp -d)"
 trap 'rm -rf "$unpacked"' EXIT
 tar -xzf engine.tar.gz -C "$unpacked"
 # -a keeps the links between library versions.
-find "$unpacked" \( -name '*.so' -o -name '*.so.*' -o -name 'LICENSE*' \) -exec cp -a -t "$app/engine" {} +
+find "$unpacked" \( -name '*.so' -o -name '*.so.*' -o -type d -name licenses \) -prune -exec cp -a -t "$app/engine" {} +
 install -m 755 voice2text "$app/voice2text"
 ln -sf "$app/voice2text" "$command"
 cat >"$launcher" <<EOF

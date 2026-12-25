@@ -65,8 +65,8 @@ func TestConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("\xef\xbb\xbf" + `{"mode":"hold","stop_key":"win+f9","cancel_key":"none"}`)
-	if cfg, err := loadConfig(dir); err != nil || cfg.Mode != "hold" || cfg.Hotkey != "win+f9" {
+	write("\xef\xbb\xbf" + `{"mode":"toggle","stop_key":"win+f9","cancel_key":"none"}`)
+	if cfg, err := loadConfig(dir); err != nil || cfg.CancelKey != "none" || cfg.Hotkey != "win+f9" {
 		t.Errorf("partial config: %+v, %v", cfg, err)
 	}
 	for _, bad := range []string{`{"mode":"x"}`, `{"hotkey":"a"}`, `{"hotkey":"esc"}`, `{"cancel_key":"win+f9"}`, `{"mode":"start_stop","stop_key":"Win+F9"}`, `{"typo":1}`, `{"device":"tpu"}`, `{`} {
@@ -171,7 +171,7 @@ func TestAppModes(t *testing.T) {
 		if len(copied) != c.want || len(pasted) != c.want {
 			t.Errorf("%s %v: copied %q, pasted %q; want %d", c.mode, c.keys, copied, pasted, c.want)
 		}
-		if c.want > 0 && (copied[0] != "hello " || pasted[0] != "ctrl+v") {
+		if c.want > 0 && (copied[0] != "hello " || pasted[0] != cfg.Paste) {
 			t.Errorf("%s: copied %q, pasted with %q", c.mode, copied[0], pasted[0])
 		}
 	}
