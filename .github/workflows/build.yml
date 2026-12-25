@@ -81,11 +81,13 @@ jobs:
           }
       - shell: powershell
         run: |
-          .\voice2text.exe setup | Out-Host
-          if ($LASTEXITCODE) { throw 'The setup failed' }
-          $text = .\voice2text.exe transcribe speech.wav | Out-String
-          $text
-          if ($text -notmatch 'quick brown fox') { throw 'Wrong text' }
+          cmd /c "voice2text.exe setup > log.txt 2>&1 && voice2text.exe transcribe speech.wav >> log.txt 2>&1"
+          $log = Get-Content log.txt
+          $log
+          if (-not ($log -match 'quick brown fox')) {
+            "::error::$(($log | Select-Object -Last 15) -join '%0A')"
+            exit 1
+          }
 
   try-linux:
     needs: build
@@ -100,10 +102,16 @@ jobs:
         with: { path: ., merge-multiple: true, pattern: '{linux,speech}' }
       - run: |
           tar xf voice2text-linux.tar.gz
-          bash voice2text-linux/install.sh
-          test -w /dev/uinput || ls -l /dev/uinput /etc/udev/rules.d/60-voice2text.rules
-          ~/.local/bin/voice2text transcribe speech.wav | tee text
-          grep -i 'quick brown fox' text
+          {
+            bash voice2text-linux/install.sh
+            ls -l /dev/uinput /etc/udev/rules.d/60-voice2text.rules
+            ~/.local/bin/voice2text transcribe speech.wav
+          } 2>&1 | tee log.txt
+          if ! grep -qi 'quick brown fox' log.txt; then
+            echo "::error::$(tail -n 25 log.txt | sed ':a;N;$!ba;s/\n/%0A/g')"
+            exit 1
+          fi
+          echo "::notice::$(grep -A 20 '^== Check' log.txt | sed ':a;N;$!ba;s/\n/%0A/g')"
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

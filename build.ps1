@@ -30,7 +30,7 @@ if (-not (Test-Path $engine) -or (Get-FileHash $engine -Algorithm SHA256).Hash -
 #    Studio has the copy that may be passed on.
 if ($System -eq 'windows') {
     $runtime = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue |
-        Sort-Object { [version](Get-Item "$($_.FullName)\msvcp140.dll").VersionInfo.FileVersion } | Select-Object -Last 1
+        Sort-Object { (Get-Item "$($_.FullName)\msvcp140.dll").VersionInfo.FileVersionRaw } | Select-Object -Last 1
     if ($runtime) {
         foreach ($file in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item (Join-Path $runtime.FullName $file) $bundle }
         Write-Host "Visual C++ runtime from $($runtime.FullName)"
