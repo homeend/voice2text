@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"time"
 )
 
 const (
@@ -16,6 +17,11 @@ var sounds = map[sound][]byte{
 	soundStop:   tones(880, 660),
 	soundCancel: tones(440, 440),
 	soundError:  tones(300, 300, 220),
+}
+
+// soundLength is how long a sound takes, with some time for it to begin.
+func soundLength(s sound) time.Duration {
+	return time.Duration(len(sounds[s])-wavHeaderSize)*time.Second/(2*toneRate) + 120*time.Millisecond
 }
 
 // tones builds a quiet WAV file of short notes.

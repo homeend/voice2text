@@ -58,6 +58,7 @@ type app struct {
 	paste        func(keys string) error
 	setState     func(state, string)
 	play         func(sound)
+	quiet        func(bool) // silences everything else on the computer, or stops doing that
 }
 
 // run handles key events until the channel closes. Recordings are transcribed in order in
@@ -114,10 +115,12 @@ func (a *app) run(events <-chan event) {
 		}
 		rec, limit = r, time.After(maxRecording)
 		a.play(soundStart)
+		a.quiet(true)
 		show()
 	}
 	end := func() []float32 {
 		pcm := rec.Stop()
+		a.quiet(false)
 		rec, limit = nil, nil
 		if err := a.setRecording(false); err != nil {
 			log.Printf("release keys: %v", err)

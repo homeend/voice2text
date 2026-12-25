@@ -40,6 +40,10 @@
     <div class="row"><label for="microphone">Microphone</label>
       <span class="controls"><button id="test">Test</button>
       <select id="microphone" data-setting="microphone"></select></span></div>
+    <label class="row"><span>Mute other sound while recording<span class="hint">Music, videos and calls go silent until you stop</span></span>
+      <input type="checkbox" data-setting="mute_others"></label>
+    <label class="row"><span>Play sounds<span class="hint">A short tone when recording starts and stops</span></span>
+      <input type="checkbox" data-setting="sounds"></label>
     <label class="row">Language
       <select data-setting="language">
         <option value="auto">Detect automatically</option>
@@ -64,7 +68,6 @@
       </select></label>
     <label class="row"><span>Add a space at the end<span class="hint">So the next dictation doesn't run into this one</span></span>
       <input type="checkbox" data-setting="append_space"></label>
-    <label class="row">Play sounds <input type="checkbox" data-setting="sounds"></label>
   </div>
 
   <h2>History</h2>

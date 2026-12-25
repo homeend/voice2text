@@ -66,6 +66,8 @@ func runTray(setUp bool) {
 	if err := past.importOld(filepath.Join(dir, "history.jsonl")); err != nil {
 		log.Printf("old history: %v", err)
 	}
+	silence := newMuter(dir)
+	silence.Recover()
 	eng := newEngine(set.Get, logs)
 	setup = newInstaller(allParts(set.Get))
 	setup.stopFile = filepath.Join(modelDir(dir), "stopped")
@@ -118,6 +120,16 @@ func runTray(setUp bool) {
 		copyText:     copyText,
 		paste:        pasteWith,
 		play:         play,
+		quiet: func(on bool) {
+			switch cfg := set.Get(); {
+			case !on:
+				silence.Stop()
+			case cfg.MuteOthers && cfg.Sounds:
+				silence.Start(soundLength(soundStart))
+			case cfg.MuteOthers:
+				silence.Start(0)
+			}
+		},
 		remember: func(text string) {
 			now := time.Now()
 			go func() { // a slow network drive must not hold up pasting
@@ -227,6 +239,7 @@ func runTray(setUp bool) {
 			}
 		}()
 	}, func() {
+		silence.Stop()
 		keys.Release()
 		windowsOf.closePage("settings")
 		windowsOf.closePage("history")

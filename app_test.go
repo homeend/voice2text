@@ -114,11 +114,17 @@ func (f fakeRecording) Stop() []float32 { return f }
 // runApp feeds key events to an app and returns the texts it copied and the keys it pasted with.
 func runApp(t *testing.T, cfg Config, a app, keys ...event) (copied, pasted []string) {
 	t.Helper()
-	recording := false
+	recording, silent := false, false
 	a.cfg = func() Config { return cfg }
 	a.preload = func() error { return nil }
 	a.setState = func(state, string) {}
 	a.play = func(sound) {}
+	a.quiet = func(on bool) {
+		if on == silent || on && !recording {
+			t.Errorf("sound of other programs: quiet(%v) at the wrong time", on)
+		}
+		silent = on
+	}
 	a.remember = func(string) {}
 	a.copyText = func(s string) error { copied = append(copied, s); return nil }
 	a.paste = func(keys string) error { pasted = append(pasted, keys); return nil }
@@ -142,6 +148,9 @@ func runApp(t *testing.T, cfg Config, a app, keys ...event) (copied, pasted []st
 	}
 	if recording {
 		t.Error("the stop and cancel keys were not given back")
+	}
+	if silent {
+		t.Error("other programs stay silent")
 	}
 	return copied, pasted
 }

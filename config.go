@@ -23,6 +23,7 @@ type Config struct {
 	Paste              string `json:"paste"`                // keys sent to paste, or "none" for clipboard only
 	AppendSpace        bool   `json:"append_space"`         // so consecutive dictations don't run together
 	Sounds             bool   `json:"sounds"`               //
+	MuteOthers         bool   `json:"mute_others"`          // silence the speakers while recording
 	HistoryLimit       int    `json:"history_limit"`        // -1 = keep everything, 0 = store nothing
 	HistoryDir         string `json:"history_dir"`          // empty = next to the config
 	HistoryFormat      string `json:"history_format"`       // "txt" or "md"
@@ -50,6 +51,7 @@ func defaultConfig() Config {
 		Paste:              "ctrl+v",
 		AppendSpace:        true,
 		Sounds:             true,
+		MuteOthers:         true,
 		HistoryLimit:       -1,
 		HistoryFormat:      "txt",
 		HistoryName:        defaultHistoryName,

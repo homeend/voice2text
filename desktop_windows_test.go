@@ -171,6 +171,7 @@ func TestDesktopDictation(t *testing.T) {
 		},
 		setState: func(s state, problem string) { t.Logf("state %d %s", s, problem); states <- s },
 		play:     func(sound) {},
+		quiet:    func(bool) {},
 	}
 	go a.run(events)
 	expect := func(want state) {

@@ -81,6 +81,9 @@ names:
   **Delete all** and the setting **Keep** only delete files of the computer you're on.
 - If the folder can't be reached, new texts wait next to the settings and move there later.
 
+**Other sound** is muted while you record and comes back when you stop. You can turn that off in the
+settings.
+
 **Opening the app** shows the history: click the round icon, or start voice2text again from the Start
 menu, the desktop or the taskbar. **Settings** is at the top of that window, and in the menu you get
 by right-clicking the icon.
