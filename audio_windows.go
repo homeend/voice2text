@@ -58,10 +58,12 @@ type waveHeader struct {
 
 const headerDone = 1
 
-// microphones lists input devices. Windows cuts these names to 31 characters.
+// microphones lists input devices. Windows cuts these names to 31 characters, so different
+// devices can share one; repeats get a number.
 func microphones() []string {
 	count, _, _ := procWaveInGetNumDevs.Call()
 	names := make([]string, count)
+	seen := map[string]int{}
 	for i := range names {
 		var caps struct {
 			manufacturer, product uint16
@@ -72,6 +74,10 @@ func microphones() []string {
 		}
 		if r, _, _ := procWaveInGetDevCaps.Call(uintptr(i), uintptr(unsafe.Pointer(&caps)), unsafe.Sizeof(caps)); r == 0 {
 			names[i] = windows.UTF16ToString(caps.name[:])
+		}
+		seen[names[i]]++
+		if n := seen[names[i]]; n > 1 {
+			names[i] += fmt.Sprintf(" #%d", n)
 		}
 	}
 	return names
@@ -148,14 +154,6 @@ func (r *waveRecording) Stop() []float32 {
 	pcm := pcm16ToFloat(<-r.done)
 	log.Printf("recorded %.1f s, peak level %.0f%%", float64(len(pcm))/sampleRate, 100*peak(pcm))
 	return pcm
-}
-
-func peak(pcm []float32) float64 {
-	top := 0.0
-	for _, v := range pcm {
-		top = max(top, math.Abs(float64(v)))
-	}
-	return top
 }
 
 // collect copies filled buffers out in order and hands them back to Windows.

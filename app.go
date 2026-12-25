@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"math"
 	"strings"
 	"time"
 )
@@ -142,6 +143,10 @@ func (a *app) deliver(pcm []float32) string {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		log.Print("no speech in the recording")
+		if peak(pcm) < 0.002 {
+			a.play(soundError)
+			return "The microphone sends almost no sound; is it on?"
+		}
 		return "No speech heard"
 	}
 	if a.appendSpace {
@@ -161,4 +166,13 @@ func (a *app) deliver(pcm []float32) string {
 		return "Not pasted; the text is in the clipboard"
 	}
 	return ""
+}
+
+// peak is the loudest sample, from 0 to 1.
+func peak(pcm []float32) float64 {
+	top := 0.0
+	for _, v := range pcm {
+		top = max(top, math.Abs(float64(v)))
+	}
+	return top
 }

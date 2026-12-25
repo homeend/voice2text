@@ -46,7 +46,7 @@ func openTextWindow(t *testing.T) windows.HWND {
 		runtime.LockOSThread()
 		thread = windows.GetCurrentThreadId()
 		class, _ := windows.UTF16PtrFromString("EDIT")
-		title, _ := windows.UTF16PtrFromString("voice2text test")
+		title, _ := windows.UTF16PtrFromString("") // an edit box's title is its text
 		const topmost, visibleOverlapped = 8, 0x10CF0000
 		h, _, _ := procCreateWindow.Call(topmost, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)),
 			visibleOverlapped, 200, 200, 700, 160, 0, 0, 0, 0)
@@ -164,9 +164,9 @@ func TestDesktopDictation(t *testing.T) {
 // TestDesktopMicrophone records briefly and checks only the length; nothing is kept.
 func TestDesktopMicrophone(t *testing.T) {
 	t.Logf("microphones: %q", microphones())
-	for range 3 { // reopening must work every time
+	for _, name := range append([]string{"", ""}, microphones()...) { // reopening must work too
 		begin := time.Now()
-		r, err := startRecording("")
+		r, err := startRecording(name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +174,7 @@ func TestDesktopMicrophone(t *testing.T) {
 		time.Sleep(700 * time.Millisecond)
 		pcm := r.Stop()
 		seconds := float64(len(pcm)) / sampleRate
-		t.Logf("opened in %v, recorded %.2f s, peak %.3f", opened, seconds, peak(pcm))
+		t.Logf("%q opened in %v, recorded %.2f s, peak %.5f", name, opened, seconds, peak(pcm))
 		if seconds < 0.6 || seconds > 1.3 {
 			t.Errorf("recorded %.2f s, want about 0.9", seconds)
 		}
