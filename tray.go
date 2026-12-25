@@ -50,6 +50,7 @@ func runTray() {
 		settings: set, history: past, setup: setup, microphones: microphones, listen: microphoneLevel,
 		capture: captureChord, copyText: copyText,
 		pasteTarget: windowsOf.targetTitle, closePage: windowsOf.closePage,
+		leaveSetup: func() { windowsOf.leaveSetup(setup.Complete()) },
 		pasteBack: func() {
 			paste := set.Get().Paste
 			if paste == "none" { // here the user did ask to paste
@@ -147,15 +148,19 @@ func runTray() {
 				showError("The speech model could not be loaded:\n" + err.Error())
 			}
 		}
-		if setup.Ready() {
+		readyBefore := setup.Ready()
+		if readyBefore {
 			go loadFirst()
 		} else {
 			a.setState(stateIdle, errNotSetUp.Error())
-			setup.finished = func() {
-				if setup.Ready() {
-					a.setState(stateIdle, "")
-					loadFirst()
-				}
+		}
+		setup.finished = func() {
+			if !windowsOf.isOpen("setup") { // the user closed it, and doesn't know how it went
+				windowsOf.open("setup")
+			}
+			if !readyBefore && setup.Ready() {
+				a.setState(stateIdle, "")
+				loadFirst()
 			}
 		}
 		if !setup.Complete() {
@@ -184,6 +189,21 @@ func runTray() {
 		windowsOf.closePage("setup")
 		eng.Unload()
 	})
+}
+
+// leaveSetup opens the settings. When the setup is complete, its window makes room for them.
+func (p *pages) leaveSetup(complete bool) {
+	p.open("settings")
+	// Edge must not lose its last window while it opens the next one.
+	for range 50 {
+		if p.isOpen("settings") {
+			if complete {
+				p.closePage("setup")
+			}
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func pasteWith(keys string) error {

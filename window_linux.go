@@ -37,7 +37,7 @@ func (p *pages) open(page string) {
 	p.closePage(page) // a new window is the only sure way to the front
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	size := map[string][]string{"settings": {"680", "940"}, "history": {"640", "720"}, "setup": {"560", "460"}}[page]
+	size := map[string][]string{"settings": {"680", "940"}, "history": {"640", "720"}, "setup": {"560", "480"}}[page]
 	cmd := exec.Command("python3", "-c", pythonWindow, "voice2text "+page, p.url(page), size[0], size[1])
 	cmd.Env = append(os.Environ(), "XDG_ACTIVATION_TOKEN="+p.token, "DESKTOP_STARTUP_ID="+p.token)
 	cmd.Stderr = log.Writer()
@@ -65,6 +65,12 @@ func (p *pages) open(page string) {
 			startProgram("xdg-open", p.url(page))
 		}
 	}()
+}
+
+func (p *pages) isOpen(page string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.open_[page] != nil
 }
 
 func (p *pages) closePage(page string) {

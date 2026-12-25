@@ -48,7 +48,7 @@ func (p *pages) open(page string) {
 		procSetForegroundWindow.Call(uintptr(h))
 		return
 	}
-	size := map[string]string{"settings": "680,940", "history": "640,720", "setup": "560,460"}[page]
+	size := map[string]string{"settings": "680,940", "history": "640,720", "setup": "560,480"}[page]
 	const appPath = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, appPath, registry.QUERY_VALUE); err == nil {
 		defer k.Close()
@@ -60,6 +60,8 @@ func (p *pages) open(page string) {
 	}
 	startProgram("rundll32.exe", "url.dll,FileProtocolHandler", p.url(page))
 }
+
+func (p *pages) isOpen(page string) bool { return pageWindow(page) != 0 }
 
 func (p *pages) closePage(page string) {
 	if h := pageWindow(page); h != 0 {

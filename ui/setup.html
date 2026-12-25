@@ -12,9 +12,19 @@
 <body>
 <main hidden>
   <h2 id="title">Set up this computer</h2>
+  <p id="about" role="status"></p>
+  <p id="note" hidden></p>
   <div class="panel" id="parts"></div>
-  <p id="note" class="hint" hidden></p>
-  <button id="start">Set up</button>
+  <div class="panel" id="guide" hidden>
+    <div class="row"><span>Dictate<span class="hint" id="how"></span></span><kbd id="start-key"></kbd></div>
+    <div class="row" id="history"><span>History<span class="hint">Find, copy and paste what you dictated before</span></span><kbd id="history-key"></kbd></div>
+    <div class="row"><span>Settings<span class="hint" id="where"></span></span></div>
+  </div>
+  <div class="buttons">
+    <button id="start" class="main">Set up</button>
+    <button id="close">Close window</button>
+    <button id="settings">Open settings</button>
+  </div>
 </main>
 <div id="status" role="status">Loading</div>
 <script src="common.js"></script>

@@ -23,24 +23,64 @@ function row(part) {
   return line;
 }
 
-function show({ parts, running, ready, note, start_key, error }) {
+// Leaves a text alone that didn't change, so that screen readers don't repeat it.
+function write(selector, text) {
+  if ($(selector).textContent !== text) $(selector).textContent = text;
+}
+
+function about(parts, running, ready) {
+  if (parts.every((p) => p.state === "done")) return "It runs in the background, so you can close this window.";
+  if (running) return "This can take a while. You can close this window: the setup continues, and the window opens again when it's finished.";
+  const failed = parts.some((p) => p.state === "failed");
+  if (ready) return `${failed ? "Something didn't work. " : ""}You can dictate already, but not everything will work.`;
+  return failed ? "Something didn't work. You can't dictate yet." : "voice2text needs this before you can dictate. It's done only once.";
+}
+
+function guide({ settings, labels, system }) {
+  const then = {
+    toggle: "press the key, speak, and press it again",
+    start_stop: `press the key, speak, and press ${labels[settings.stop_key]}`,
+    hold: "hold the key while you speak",
+  }[settings.mode];
+  write("#how", settings.paste === "none" ? `To get text into the clipboard, ${then}` : `Click where the text should go, ${then}`);
+  write("#start-key", labels[settings.hotkey]);
+  write("#history-key", labels[settings.history_key] ?? "");
+  $("#history").hidden = settings.history_key === "none";
+  write("#where", system === "linux"
+    ? "Use the round icon at the top of the screen, or start voice2text again"
+    : "Click the round icon near the clock. Windows may hide it behind the ^ arrow");
+}
+
+function show(answer) {
+  const { parts, running, ready, note, error } = answer;
   if (!parts) return say(error, true);
+  say("");
   const complete = parts.every((p) => p.state === "done");
-  $("#parts").replaceChildren(...parts.map(row));
-  $("#parts").hidden = !parts.length;
-  $("#title").textContent = complete ? "This computer is ready" : "Set up this computer";
-  $("#note").textContent = note;
+  write("#title", complete ? "voice2text is ready to use" : running ? "Setting up voice2text" : "Set up voice2text");
+  write("#about", about(parts, running, ready));
+  write("#note", note);
   $("#note").hidden = !note || !complete;
+  $("#parts").replaceChildren(...parts.map(row));
+  $("#parts").hidden = complete;
+  $("#guide").hidden = !complete;
+  if (complete) guide(answer);
   $("#start").hidden = running || complete;
-  $("#start").textContent = parts.some((p) => p.state === "failed") ? "Try again" : "Set up";
+  write("#start", parts.some((p) => p.state === "failed") ? "Try again" : "Set up");
+  $("#close").classList.toggle("main", complete);
   $("main").hidden = false;
-  if (complete) say(`Press ${start_key} and speak`);
-  else if (running) say("You can close this window. The setup continues");
-  else if (parts.some((p) => p.state === "failed")) say("Something didn't work", true);
-  else say(ready ? "You can dictate, but not everything will work" : "Dictation works after the setup");
   if (running) setTimeout(refresh, 500);
 }
 
 const refresh = () => call("GET", "/api/setup").then(show);
 $("#start").addEventListener("click", () => call("POST", "/api/setup").then(show));
+$("#settings").addEventListener("click", async () => {
+  const { error } = await call("POST", "/api/setup/settings");
+  if (error) say(error, true);
+});
+$("#close").addEventListener("click", async () => {
+  const { error } = await call("POST", "/api/close/setup");
+  if (error) return say(error, true);
+  // Still here: this is a tab in a normal browser, which only the user can close.
+  setTimeout(() => say("You can close this tab now"), 1500);
+});
 refresh();

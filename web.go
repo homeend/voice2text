@@ -67,6 +67,7 @@ type webServer struct {
 	pasteTarget func() string                            // title of the window to paste into, or ""
 	pasteBack   func()                                   // closes the history and pastes there
 	closePage   func(page string)                        //
+	leaveSetup  func()                                   // goes from the setup window to the settings
 	base, token string
 }
 
@@ -104,6 +105,10 @@ func (s *webServer) handler() http.Handler {
 	api.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		s.setup.Start()
 		s.sendSetup(w)
+	})
+	api.HandleFunc("POST /api/setup/settings", func(w http.ResponseWriter, r *http.Request) {
+		go s.leaveSetup() // it can close the window that is waiting for this answer
+		send(w, map[string]any{"error": ""})
 	})
 	api.HandleFunc("POST /api/capture", func(w http.ResponseWriter, r *http.Request) {
 		key, err := s.capture(r.Context())
@@ -175,29 +180,32 @@ func (s *webServer) use(id int64, action string) error {
 	return nil
 }
 
-// sendSettings always sends the settings in force, so the page can undo a refused change.
-func (s *webServer) sendSettings(w http.ResponseWriter, err error) {
-	cfg := s.settings.Get()
+// keyLabels are the shortcuts for people. Keys that are switched off have none.
+func keyLabels(cfg Config) map[string]string {
 	labels := map[string]string{}
 	for _, key := range []string{cfg.Hotkey, cfg.StopKey, cfg.CancelKey, cfg.HistoryKey} {
 		if c, err := parseChord(key); err == nil {
 			labels[key] = c.label()
 		}
 	}
+	return labels
+}
+
+// sendSettings always sends the settings in force, so the page can undo a refused change.
+func (s *webServer) sendSettings(w http.ResponseWriter, err error) {
+	cfg := s.settings.Get()
 	send(w, map[string]any{
-		"settings": cfg, "labels": labels, "microphones": s.microphones(), "error": errorText(err),
+		"settings": cfg, "labels": keyLabels(cfg), "microphones": s.microphones(), "error": errorText(err),
 		"system": runtime.GOOS,
 	})
 }
 
 func (s *webServer) sendSetup(w http.ResponseWriter) {
 	parts, running := s.setup.Status()
-	key := ""
-	if c, err := parseChord(s.settings.Get().Hotkey); err == nil {
-		key = c.label()
-	}
+	cfg := s.settings.Get()
 	send(w, map[string]any{
-		"parts": parts, "running": running, "ready": s.setup.Ready(), "note": setupNote(), "start_key": key,
+		"parts": parts, "running": running, "ready": s.setup.Ready(), "note": setupNote(),
+		"settings": cfg, "labels": keyLabels(cfg), "system": runtime.GOOS,
 	})
 }
 

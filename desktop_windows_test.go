@@ -289,7 +289,8 @@ func demoServer(t *testing.T, texts ...string) (*webServer, *pages) {
 				t.Errorf("paste back: %v", err)
 			}
 		},
-		closePage: p.closePage,
+		closePage:  p.closePage,
+		leaveSetup: func() { p.leaveSetup(true) },
 	}
 	if err := s.start(); err != nil {
 		t.Fatal(err)
@@ -340,7 +341,10 @@ func TestDesktopSettings(t *testing.T) {
 		t.Skip("a settings window is open")
 	}
 	s, p := demoServer(t)
-	t.Cleanup(func() { p.closePage("settings") })
+	t.Cleanup(func() {
+		p.closePage("settings")
+		waitFor(t, "settings window to close", func() bool { return !p.isOpen("settings") })
+	})
 	openTextWindow(t) // gives this process the right to open an active window
 	p.open("settings")
 	waitFor(t, "settings window", func() bool {
@@ -363,6 +367,41 @@ func TestDesktopSettings(t *testing.T) {
 	}
 }
 
+func TestDesktopSetup(t *testing.T) {
+	if pageWindow("setup") != 0 || pageWindow("settings") != 0 {
+		t.Skip("a setup or settings window is open")
+	}
+	s, p := demoServer(t)
+	missing := true
+	s.setup = newInstaller([]part{{name: "Test part", missing: func() bool { return missing },
+		install: func(func(int64)) error { missing = false; return nil }}})
+	t.Cleanup(func() { p.closePage("setup"); p.closePage("settings") })
+	inFront := func(page string) func() bool {
+		return func() bool { h := pageWindow(page); return h != 0 && windows.GetForegroundWindow() == h }
+	}
+	openTextWindow(t) // gives this process the right to open an active window
+	p.open("setup")
+	waitFor(t, "setup window", inFront("setup"))
+	time.Sleep(700 * time.Millisecond)
+	window := pageWindow("setup")
+	tap(t, window, "tab") // to "Set up"
+	tap(t, window, "space")
+	waitFor(t, "the end of the setup", s.setup.Complete)
+	time.Sleep(800 * time.Millisecond) // the page asks twice a second
+	tap(t, window, "tab")              // to "Close window"
+	tap(t, window, "tab")              // to "Open settings"
+	tap(t, window, "space")
+	waitFor(t, "settings window", inFront("settings"))
+	waitFor(t, "setup window to close", func() bool { return !p.isOpen("setup") })
+
+	p.open("setup")
+	waitFor(t, "setup window again", inFront("setup"))
+	time.Sleep(700 * time.Millisecond)
+	tap(t, pageWindow("setup"), "tab") // to "Close window"
+	tap(t, pageWindow("setup"), "space")
+	waitFor(t, "setup window to close by its button", func() bool { return !p.isOpen("setup") })
+}
+
 // TestDesktopScreens saves pictures of the pages, made by an invisible Edge.
 func TestDesktopScreens(t *testing.T) {
 	dir := os.Getenv("VOICE2TEXT_SCREENS")
@@ -378,10 +417,10 @@ func TestDesktopScreens(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.pasteTarget = func() string { return "main.go – GoLand" }
-	s.setup = &installer{running: true, status: []partStatus{
-		{Name: "Ubuntu packages and paste permission", Hint: "Asks for your password. The permission lets programs you run press keys for you.", State: "failed", Error: "the password was not given"},
-		{Name: "Speech model", Hint: "A download of 2.4 GB. It turns your voice into text on this computer.", State: "working", Done: 4, Size: 10},
-	}}
+	model := partStatus{Name: "Speech model", Hint: "A download of 2.4 GB. It turns your voice into text on this computer.", State: "working", Done: 4, Size: 10}
+	refused := partStatus{Name: "Ubuntu packages and paste permission", Hint: "Asks for your password. The permission lets programs you run press keys for you.", State: "failed", Error: "the password was not given"}
+	done, missing := model, model
+	done.State, missing.State = "done", "missing"
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`, registry.QUERY_VALUE)
 	if err != nil {
 		t.Fatal(err)
@@ -390,12 +429,23 @@ func TestDesktopScreens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for page, size := range map[string]string{"settings": "680,1200", "history": "640,720", "setup": "560,460"} {
-		out, err := exec.Command(edge, "--headless", "--disable-gpu", "--hide-scrollbars", "--window-size="+size,
-			"--user-data-dir="+filepath.Join(p.dir, page), "--virtual-time-budget=3000",
-			"--screenshot="+filepath.Join(dir, page+".png"), s.url(page)).CombinedOutput()
+	for _, screen := range []struct {
+		name, page, size string
+		setup            *installer
+	}{
+		{"settings", "settings", "680,1200", nil},
+		{"history", "history", "640,720", nil},
+		{"setup-missing", "setup", "560,480", &installer{parts: []part{{essential: true}}, status: []partStatus{missing}}},
+		{"setup-working", "setup", "560,480", &installer{parts: []part{{essential: true}}, running: true, status: []partStatus{model}}},
+		{"setup-failed", "setup", "560,480", &installer{status: []partStatus{refused, done}}},
+		{"setup-done", "setup", "560,480", &installer{status: []partStatus{done}}},
+	} {
+		s.setup = screen.setup
+		out, err := exec.Command(edge, "--headless", "--disable-gpu", "--hide-scrollbars", "--window-size="+screen.size,
+			"--user-data-dir="+filepath.Join(p.dir, screen.name), "--virtual-time-budget=3000",
+			"--screenshot="+filepath.Join(dir, screen.name+".png"), s.url(screen.page)).CombinedOutput()
 		if err != nil {
-			t.Errorf("%s: %v %s", page, err, out)
+			t.Errorf("%s: %v %s", screen.name, err, out)
 		}
 	}
 }

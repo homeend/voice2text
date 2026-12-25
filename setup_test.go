@@ -133,7 +133,7 @@ func TestDownload(t *testing.T) {
 }
 
 func TestSetupPage(t *testing.T) {
-	s, _ := testServer(t)
+	s, call := testServer(t)
 	have := map[string]bool{"ready": true}
 	refused := errors.New("no password")
 	finished := make(chan bool, 1)
@@ -160,7 +160,8 @@ func TestSetupPage(t *testing.T) {
 		r.Header.Set("X-Token", "secret")
 		w := httptest.NewRecorder()
 		s.handler().ServeHTTP(w, r)
-		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"running":`) {
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"running":`) ||
+			!strings.Contains(w.Body.String(), `"win+f9":"`+winLabel+`+F9"`) {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
 		<-finished
@@ -177,6 +178,12 @@ func TestSetupPage(t *testing.T) {
 	post()
 	if !s.setup.Complete() {
 		t.Errorf("after the second try: %+v", s.setup.status)
+	}
+
+	left := make(chan bool)
+	s.leaveSetup = func() { left <- true }
+	if a := call("POST", "/api/setup/settings", ""); a.Error != "" || !<-left {
+		t.Errorf("open settings: %+v", a)
 	}
 }
 
