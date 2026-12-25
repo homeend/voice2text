@@ -69,12 +69,45 @@ func TestConfig(t *testing.T) {
 	if cfg, err := loadConfig(dir); err != nil || cfg.CancelKey != "none" || cfg.Hotkey != "win+f9" {
 		t.Errorf("partial config: %+v, %v", cfg, err)
 	}
-	for _, bad := range []string{`{"mode":"x"}`, `{"hotkey":"a"}`, `{"hotkey":"esc"}`, `{"cancel_key":"win+f9"}`, `{"mode":"start_stop","stop_key":"Win+F9"}`, `{"typo":1}`, `{"device":"tpu"}`, `{`} {
+	for _, bad := range []string{`{"mode":"x"}`, `{"hotkey":"a"}`, `{"hotkey":"esc"}`, `{"cancel_key":"win+f9"}`, `{"mode":"start_stop","stop_key":"Win+F9"}`, `{"typo":1}`, `{"device":"tpu"}`, `{"bar":"maybe"}`, `{"bar_position":"moon"}`, `{`} {
 		write(bad)
 		if _, err := loadConfig(dir); err == nil {
 			t.Errorf("config %s was accepted", bad)
 		}
 	}
+}
+
+func TestBarView(t *testing.T) {
+	for setting, shown := range map[string][3]bool{"always": {true, true, true}, "active": {false, true, true}, "never": {}} {
+		cfg := defaultConfig()
+		cfg.Bar = setting
+		for s, want := range shown {
+			if got := cfg.barView(state(s)); got.Show != want {
+				t.Errorf("%s in state %d: %+v", setting, s, got)
+			}
+		}
+	}
+}
+
+func TestActionText(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Hotkey, cfg.StopKey, cfg.CancelKey = "ctrl+f9", "ctrl+f10", "ctrl+f11"
+	check := func(e event, now state, want string) {
+		t.Helper()
+		if got := actionText(cfg, e, now); got != want {
+			t.Errorf("%s: got %q, want %q", cfg.Mode, got, want)
+		}
+	}
+	check(keyStart, stateIdle, "Start dictation (Ctrl+F9)")
+	check(keyStop, stateRecording, "Stop dictation (Ctrl+F9)")
+	check(keyCancel, stateRecording, "Cancel dictation (Ctrl+F11)")
+	check(keyCancel, stateWorking, "Cancel transcription")
+	cfg.Mode = "start_stop"
+	check(keyStop, stateRecording, "Stop dictation (Ctrl+F10)")
+	cfg.Mode = "hold"
+	check(keyStart, stateIdle, "Start dictation")
+	cfg.CancelKey = "none"
+	check(keyCancel, stateRecording, "Cancel dictation")
 }
 
 func TestReadWav(t *testing.T) {
@@ -217,7 +250,7 @@ func TestAppModes(t *testing.T) {
 		{"toggle", []event{keyStart, keyStartUp, keyStart, keyStartUp}, 1},
 		{"toggle", []event{keyStart, keyStartUp, keyCancel, keyStart, keyStartUp, keyStart}, 1},
 		{"start_stop", []event{keyStart, keyStartUp, keyStart, keyStartUp}, 0},
-		{"start_stop", []event{keyStart, keyStartUp, keyStop, keyStop, keyCancel}, 1},
+		{"start_stop", []event{keyStart, keyStartUp, keyStop, keyStop}, 1},
 		{"start_stop", []event{keyStart, keyStartUp, keyCancel, keyStop}, 0},
 	}
 	for _, c := range cases {
