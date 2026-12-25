@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -44,7 +45,7 @@ func systemParts() []part {
 		missing: func() bool {
 			return len(missingPackages()) > 0 || !pastingAllowed()
 		},
-		install: func(func(int64)) error {
+		install: func(context.Context, func(int64)) error {
 			missing := missingPackages()
 			if len(missing) > 0 && !hasCommand("apt-get") {
 				return errors.New("install the programs " + strings.Join(missing, ", ") + " with your system's package manager")

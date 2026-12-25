@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -23,15 +24,11 @@ import (
 )
 
 var (
-	procCreateWindow     = user32.NewProc("CreateWindowExW")
-	procDispatchMessage  = user32.NewProc("DispatchMessageW")
 	procTranslateMessage = user32.NewProc("TranslateMessage")
-	procSendMessage      = user32.NewProc("SendMessageW")
 	procPostThread       = user32.NewProc("PostThreadMessageW")
 	procSetForeground    = user32.NewProc("SetForegroundWindow")
 	procSetFocus         = user32.NewProc("SetFocus")
 	procAttachInput      = user32.NewProc("AttachThreadInput")
-	procDestroyWindow    = user32.NewProc("DestroyWindow")
 	procFormats          = user32.NewProc("CountClipboardFormats")
 )
 
@@ -390,7 +387,7 @@ func TestDesktopSetup(t *testing.T) {
 	s, p := demoServer(t)
 	missing := true
 	s.setup = newInstaller([]part{{name: "Test part", missing: func() bool { return missing },
-		install: func(func(int64)) error { missing = false; return nil }}})
+		install: func(context.Context, func(int64)) error { missing = false; return nil }}})
 	t.Cleanup(func() { p.closePage("setup"); p.closePage("settings") })
 	inFront := func(page string) func() bool {
 		return func() bool { h := pageWindow(page); return h != 0 && windows.GetForegroundWindow() == h }
@@ -488,8 +485,9 @@ func TestDesktopScreens(t *testing.T) {
 	s.pasteTarget = func() string { return "main.go – GoLand" }
 	model := partStatus{Name: "Speech model", Hint: "A download of 2.4 GB. It turns your voice into text on this computer.", State: "working", Done: 4, Size: 10}
 	refused := partStatus{Name: "Ubuntu packages and paste permission", Hint: "Asks for your password. The permission lets programs you run press keys for you.", State: "failed", Error: "the password was not given"}
-	done, missing := model, model
-	done.State, missing.State = "done", "missing"
+	done, missing, stopped := model, model, model
+	done.State, missing.State, stopped.State = "done", "missing", "missing"
+	missing.Done = 0
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`, registry.QUERY_VALUE)
 	if err != nil {
 		t.Fatal(err)
@@ -511,6 +509,7 @@ func TestDesktopScreens(t *testing.T) {
 		{"settings", "settings", "680,1200", nil},
 		{"history", "history", "640,720", nil},
 		{"setup-missing", "setup", "560,480", &installer{parts: []part{{essential: true}}, status: []partStatus{missing}}},
+		{"setup-stopped", "setup", "560,480", &installer{parts: []part{{essential: true}}, status: []partStatus{stopped}}},
 		{"setup-working", "setup", "560,480", &installer{parts: []part{{essential: true}}, running: true, status: []partStatus{model}}},
 		{"setup-failed", "setup", "560,480", &installer{status: []partStatus{refused, done}}},
 		{"setup-done", "setup", "560,480", &installer{status: []partStatus{done}}},

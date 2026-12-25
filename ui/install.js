@@ -1,6 +1,7 @@
-const boxes = $$("#choices input");
+const boxes = $$("#choices input"), startBox = $("[name=start]"), pinBox = $("[name=pin]");
+let pinned = false;
 
-function show({ version, installed, change, folder, shortcuts, used, error }) {
+function show({ version, installed, change, folder, shortcuts, pin, used, error }) {
   if (error) return say(error, true);
   say("");
   const [title, about, button] = {
@@ -15,7 +16,12 @@ function show({ version, installed, change, folder, shortcuts, used, error }) {
   $("#about").textContent = about;
   $("#folder").textContent = `Folder: ${folder}`;
   $("#install").textContent = button;
-  for (const box of boxes) box.checked = shortcuts[box.name];
+  for (const box of boxes) box.checked = !!shortcuts[box.name];
+  $("#pin").hidden = !pin;
+  if (pin === "pinned") {
+    pinBox.checked = pinBox.disabled = pinned = true;
+    $("#pin-hint").textContent = "It is there already";
+  }
   const main = change === "install" || change === "update" ? "#install" : "#open";
   $(main).classList.add("main");
   $("#open").hidden = main === "#install";
@@ -23,14 +29,17 @@ function show({ version, installed, change, folder, shortcuts, used, error }) {
 }
 
 function busy(on) {
-  for (const e of $$("button, input")) e.disabled = on;
+  for (const e of $$("button, input")) e.disabled = on || (e === pinBox && pinned);
 }
 
+// Windows pins only programs that are in the Start menu.
+pinBox.addEventListener("change", () => { if (pinBox.checked) startBox.checked = true; });
+startBox.addEventListener("change", () => { if (!startBox.checked && !pinned) pinBox.checked = false; });
 $("#install").addEventListener("click", async () => {
   busy(true);
   say("Installing");
   const { error, complete, start_key } = await call("POST", "/api/install",
-    Object.fromEntries([...boxes].map((box) => [box.name, box.checked])));
+    Object.fromEntries([...boxes].map((box) => [box.name, box.checked && !(box === pinBox && pinned)])));
   busy(false);
   if (error) return say(`Not installed: ${error}`, true);
   // The app now opens its own window for the download, and closes this one.
@@ -39,7 +48,7 @@ $("#install").addEventListener("click", async () => {
   $("#title").textContent = "voice2text is installed and running";
   $("#about").textContent = `Press ${start_key} to dictate. It runs in the background, so you can close this window. You can delete the file you downloaded.`;
   $("#choices").hidden = $("#install").hidden = $("#folder").hidden = true;
-  $("#taskbar").hidden = false;
+  $("#taskbar").hidden = !$("#pin").hidden; // only needed where the app can't ask
   $("#open").hidden = false;
   $("#open").textContent = "Open settings";
   $("#open").classList.remove("main");

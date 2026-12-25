@@ -9,14 +9,15 @@ function row(part) {
   const text = element("span", "", part.name);
   text.append(element("span", "hint", part.hint));
   if (part.error) text.append(element("span", "problem", part.error));
-  let state = { missing: "Missing", working: "Working", done: "Ready", failed: "Failed" }[part.state];
+  const percent = part.size ? `${Math.floor((part.done / part.size) * 100)}%` : "";
+  let state = { missing: part.done ? `Stopped at ${percent}` : "Missing", working: "Working", done: "Ready", failed: "Failed" }[part.state];
   if (part.state === "working" && part.size) {
     const bar = element("progress", "", "");
     bar.max = part.size;
     bar.value = part.done;
     bar.setAttribute("aria-label", part.name);
     text.append(bar);
-    state = `${Math.floor((part.done / part.size) * 100)}%`;
+    state = percent;
   }
   const line = element("div", "row part", "");
   line.append(text, element("span", "state", state));
@@ -28,10 +29,13 @@ function write(selector, text) {
   if ($(selector).textContent !== text) $(selector).textContent = text;
 }
 
+const begun = (parts) => parts.some((p) => p.state === "missing" && p.done);
+
 function about(parts, running, ready) {
   if (parts.every((p) => p.state === "done")) return "It runs in the background, so you can close this window.";
   if (running) return "This can take a while. It continues if you close this window. To see it again, start voice2text again or click its round icon.";
   const failed = parts.some((p) => p.state === "failed");
+  if (begun(parts)) return "The download is stopped. What you already have is kept, so you can continue at any time. You can't dictate until it's finished.";
   if (ready) return `${failed ? "Something didn't work. " : ""}You can dictate already, but not everything will work.`;
   return failed ? "Something didn't work. You can't dictate yet." : "voice2text needs this before you can dictate. It's done only once.";
 }
@@ -52,7 +56,7 @@ function guide({ settings, labels, system }) {
 }
 
 function show(answer) {
-  const { parts, running, ready, note, error } = answer;
+  const { parts, running, ready, note, installed, error } = answer;
   if (!parts) return say(error, true);
   say("");
   const complete = parts.every((p) => p.state === "done");
@@ -65,7 +69,11 @@ function show(answer) {
   $("#guide").hidden = !complete;
   if (complete) guide(answer);
   $("#start").hidden = running || complete;
-  write("#start", parts.some((p) => p.state === "failed") ? "Try again" : "Set up");
+  write("#start", parts.some((p) => p.state === "failed") ? "Try again" : begun(parts) ? "Continue" : "Set up");
+  $("#stop").hidden = !running;
+  if (!running) $("#stop").disabled = false;
+  $("#quit").hidden = running || ready;
+  $("#uninstall").hidden = running || ready || !installed;
   // There is nothing else to see until the app can work.
   $("#close").hidden = $("#settings").hidden = running || !ready;
   $("#close").classList.toggle("main", complete);
@@ -75,6 +83,16 @@ function show(answer) {
 
 const refresh = () => call("GET", "/api/setup").then(show);
 $("#start").addEventListener("click", () => call("POST", "/api/setup").then(show));
+$("#stop").addEventListener("click", async () => {
+  $("#stop").disabled = true; // until the page hears that it has stopped
+  const { error } = await call("POST", "/api/setup/stop");
+  if (error) say(error, true);
+});
+$("#quit").addEventListener("click", () => call("POST", "/api/setup/quit"));
+$("#uninstall").addEventListener("click", async () => {
+  const { error } = await call("POST", "/api/setup/uninstall");
+  if (error) say(error, true);
+});
 $("#settings").addEventListener("click", async () => {
   const { error } = await call("POST", "/api/setup/settings");
   if (error) say(error, true);

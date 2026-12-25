@@ -137,13 +137,17 @@ func (p place) install(source string, want map[string]bool, stop func() error) e
 		_ = os.Remove(old)
 	}
 	for name, folder := range p.shortcuts {
+		mine := filepath.Join(folder, appName+".lnk")
 		for _, link := range p.existing(name) { // they may start an old copy
+			if want[name] && strings.EqualFold(link, mine) {
+				continue // replaced below; without a Start menu entry, Windows could forget the pin
+			}
 			if err := os.Remove(link); err != nil {
 				return err
 			}
 		}
 		if want[name] {
-			if err := writeShortcut(filepath.Join(folder, appName+".lnk"), p.exe(), "Dictate text into any window"); err != nil {
+			if err := writeShortcut(mine, p.exe(), "Dictate text into any window"); err != nil {
 				return err
 			}
 		}
@@ -199,6 +203,11 @@ func (p place) register() error {
 // uninstall removes everything but the program file, which may be running, and the user's data.
 func (p place) uninstall() error {
 	var errs []error
+	for _, link := range p.existing("start") {
+		if err := unpin(link); err != nil {
+			log.Printf("taskbar: %v", err)
+		}
+	}
 	for name := range p.shortcuts {
 		for _, link := range p.existing(name) {
 			errs = append(errs, os.Remove(link))
@@ -306,6 +315,25 @@ func programOf(id uint32) string {
 	return windows.UTF16ToString(path[:size])
 }
 
+// isInstalled reports whether this is the installed copy.
+func isInstalled() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	p, err := userPlace()
+	return err == nil && sameFile(exe, p.exe())
+}
+
+// startUninstall asks the user and then removes the app, like Windows' list of installed apps.
+func startUninstall() error {
+	exe, err := os.Executable()
+	if err == nil && !startProgram(exe, "uninstall") {
+		err = errors.New("could not start it")
+	}
+	return err
+}
+
 // installFirst shows the install window, unless this is the installed copy.
 func installFirst() bool {
 	source, err := os.Executable()
@@ -398,7 +426,7 @@ func (w *installWindow) routes(api *http.ServeMux) {
 		}
 		_, err := os.Stat(configPath(dataDir()))
 		send(rw, map[string]any{"version": version, "installed": installed, "change": change, "folder": w.place.dir,
-			"shortcuts": w.place.wanted(), "used": err == nil, "error": ""})
+			"shortcuts": w.place.wanted(), "pin": pinState(), "used": err == nil, "error": ""})
 	})
 	// This answer never ends, so the connection shows that the page is open.
 	api.HandleFunc("GET /api/install/open", func(rw http.ResponseWriter, r *http.Request) {
@@ -415,6 +443,7 @@ func (w *installWindow) routes(api *http.ServeMux) {
 		w.working.Lock()
 		defer w.working.Unlock()
 		if err == nil {
+			want["start"] = want["start"] || want["pin"]
 			err = w.place.install(w.source, want, w.stop)
 		}
 		if err != nil {
@@ -432,8 +461,15 @@ func (w *installWindow) routes(api *http.ServeMux) {
 			w.start(w.place.exe())
 		} else {
 			w.start(w.place.exe(), "start") // goes on with the setup in its own window
-			go w.leave("setup")
 		}
+		go func() {
+			if !complete {
+				w.leave("setup")
+			}
+			if want["pin"] { // the installed app has to ask, not the installer
+				w.start(w.place.exe(), "pin")
+			}
+		}()
 		send(rw, map[string]any{"error": "", "complete": complete, "start_key": key})
 	})
 	api.HandleFunc("POST /api/install/run", func(rw http.ResponseWriter, r *http.Request) {
@@ -461,6 +497,13 @@ func (w *installWindow) leave(next ...string) {
 
 // platformCommand installs and uninstalls.
 func platformCommand(args []string) (bool, error) {
+	if args[0] == "pin" && len(args) == 1 {
+		err := pinToTaskbar(2 * time.Minute)
+		if err != nil && !errors.Is(err, errNoAnswer) {
+			showMessage("Windows did not allow the app to ask for its place on the taskbar.\n\nYou can still do it: find voice2text in the Start menu, right-click it and choose \"Pin to taskbar\".")
+		}
+		return true, err
+	}
 	if args[0] != "install" && args[0] != "uninstall" {
 		return false, nil
 	}

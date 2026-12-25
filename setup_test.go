@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -100,7 +101,7 @@ func TestDownload(t *testing.T) {
 
 	dir := t.TempDir()
 	last := int64(0)
-	if err := d.get(dir, "", func(n int64) { last = n }); err != nil {
+	if err := d.get(t.Context(), dir, "", func(n int64) { last = n }); err != nil {
 		t.Fatal(err)
 	}
 	check("broken connection", dir)
@@ -113,21 +114,21 @@ func TestDownload(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(restarted, "model.part"), content[:500], 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.get(restarted, "", func(int64) {}); err != nil {
+	if err := d.get(t.Context(), restarted, "", func(int64) {}); err != nil {
 		t.Fatal(err)
 	}
 	check("server without ranges", restarted)
 
 	requests = 5
 	reused := t.TempDir()
-	if err := d.get(reused, filepath.Join(dir, "model"), func(int64) {}); err != nil || requests != 5 {
+	if err := d.get(t.Context(), reused, filepath.Join(dir, "model"), func(int64) {}); err != nil || requests != 5 {
 		t.Errorf("reuse: %v, %d requests", err, requests)
 	}
 	check("reuse", reused)
 
 	d.sha256 = strings.Repeat("0", 64)
 	damaged := t.TempDir()
-	if err := d.get(damaged, "", func(int64) {}); err == nil || d.present(damaged) {
+	if err := d.get(t.Context(), damaged, "", func(int64) {}); err == nil || d.present(damaged) {
 		t.Errorf("accepted a file with the wrong checksum: %v", err)
 	}
 }
@@ -139,7 +140,7 @@ func TestSetupPage(t *testing.T) {
 	finished := make(chan bool, 1)
 	one := func(name string, essential bool, install func() error) part {
 		return part{name: name, essential: essential, size: 10, missing: func() bool { return !have[name] },
-			install: func(progress func(int64)) error {
+			install: func(_ context.Context, progress func(int64)) error {
 				progress(5)
 				err := install()
 				have[name] = err == nil
@@ -197,5 +198,79 @@ func TestSetupKeepsOwnModel(t *testing.T) {
 	cfg.Model = "mine.gguf"
 	if size := modelPart(get).size; size != vadDownload.size {
 		t.Errorf("own model: %d bytes", size)
+	}
+}
+
+func TestStopSetup(t *testing.T) {
+	content := []byte(strings.Repeat("0123456789", 100_000))
+	sum := sha256.Sum256(content)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") == "" { // the first time, the rest never comes
+			w.Header().Set("Content-Length", "1000000")
+			_, _ = w.Write(content[:400_000])
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(content))
+	}))
+	defer server.Close()
+	d := download{"model", server.URL, int64(len(content)), hex.EncodeToString(sum[:])}
+
+	s, call := testServer(t)
+	dir := t.TempDir()
+	newOne := func() *installer {
+		done := int64(0)
+		if info, err := os.Stat(filepath.Join(dir, "model.part")); err == nil {
+			done = info.Size()
+		}
+		i := newInstaller([]part{{name: "model", essential: true, size: d.size, done: done,
+			missing: func() bool { return !d.present(dir) },
+			install: func(ctx context.Context, progress func(int64)) error { return d.get(ctx, dir, "", progress) }}})
+		i.stopFile = filepath.Join(dir, "stopped")
+		return i
+	}
+	wait := func(what string, ok func(partStatus, bool) bool) {
+		t.Helper()
+		for begin := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+			parts, running := s.setup.Status()
+			if ok(parts[0], running) {
+				return
+			}
+			if time.Since(begin) > 5*time.Second {
+				t.Fatalf("%s: %+v, running %v", what, parts, running)
+			}
+		}
+	}
+	s.setup = newOne()
+	finished := make(chan bool, 1)
+	s.setup.finished = func() { finished <- true }
+	s.setup.Start()
+	wait("downloading", func(p partStatus, _ bool) bool { return p.Done == 400_000 })
+	call("POST", "/api/setup/stop", "")
+	wait("stopped", func(p partStatus, running bool) bool { return !running && p.State == "missing" && p.Done == 400_000 })
+	if len(finished) != 0 || s.setup.Ready() {
+		t.Error("a stopped setup counts as finished")
+	}
+
+	s.setup = newOne() // the next start of the app
+	if parts, _ := s.setup.Status(); parts[0].Done != 400_000 || s.setup.interrupted() {
+		t.Errorf("goes on by itself although the user stopped it: %+v", parts)
+	}
+	s.setup.finished = func() { finished <- true }
+	call("POST", "/api/setup", "")
+	<-finished
+	if !d.matches(filepath.Join(dir, "model")) || !s.setup.Complete() {
+		t.Error("could not continue after stopping")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "model.part"), content[:10], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "model")); err != nil {
+		t.Fatal(err)
+	}
+	if !newOne().interrupted() {
+		t.Error("a download that broke off doesn't go on at the next start")
 	}
 }

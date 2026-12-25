@@ -61,6 +61,7 @@ func runTray(setUp bool) {
 	set := &settings{cfg: cfg, apply: keys.Apply}
 	eng := newEngine(set.Get, logs)
 	setup = newInstaller(allParts(set.Get))
+	setup.stopFile = filepath.Join(modelDir(dir), "stopped")
 	play := func(s sound) {
 		if set.Get().Sounds {
 			playSound(s)
@@ -70,7 +71,7 @@ func runTray(setUp bool) {
 		settings: set, history: past, setup: setup, microphones: microphones, listen: microphoneLevel,
 		capture: captureChord, copyText: copyText,
 		pasteTarget: windowsOf.targetTitle, closePage: windowsOf.closePage,
-		leaveSetup: func() { windowsOf.leaveSetup(setup.Complete()) },
+		leaveSetup: func() { windowsOf.leaveSetup(setup.Complete()) }, quit: systray.Quit,
 		pasteBack: func() {
 			paste := set.Get().Paste
 			if paste == "none" { // here the user did ask to paste
@@ -189,7 +190,7 @@ func runTray(setUp bool) {
 				once.Do(getReady)
 			}
 		}
-		if !setup.Complete() && (setUp || setup.interrupted(dir)) {
+		if !setup.Complete() && (setUp || setup.interrupted()) {
 			setup.Start()
 		}
 		if !setup.Complete() {

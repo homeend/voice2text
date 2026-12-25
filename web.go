@@ -68,6 +68,7 @@ type webServer struct {
 	pasteBack   func()                                   // closes the history and pastes there
 	closePage   func(page string)                        //
 	leaveSetup  func()                                   // goes from the setup window to the settings
+	quit        func()                                   // ends the app
 	routes      func(api *http.ServeMux)                 // more of them, or nil
 	base, token string
 }
@@ -106,6 +107,18 @@ func (s *webServer) handler() http.Handler {
 	api.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		s.setup.Start()
 		s.sendSetup(w)
+	})
+	api.HandleFunc("POST /api/setup/stop", func(w http.ResponseWriter, r *http.Request) {
+		s.setup.Stop()
+		s.sendSetup(w)
+	})
+	// These two are for users who change their mind.
+	api.HandleFunc("POST /api/setup/quit", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"error": ""})
+		go s.quit()
+	})
+	api.HandleFunc("POST /api/setup/uninstall", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"error": errorText(startUninstall())})
 	})
 	api.HandleFunc("POST /api/setup/settings", func(w http.ResponseWriter, r *http.Request) {
 		go s.leaveSetup() // it can close the window that is waiting for this answer
@@ -209,7 +222,8 @@ func (s *webServer) sendSetup(w http.ResponseWriter) {
 	cfg := s.settings.Get()
 	send(w, map[string]any{
 		"parts": parts, "running": running, "ready": s.setup.Ready(), "note": setupNote(),
-		"settings": cfg, "labels": keyLabels(cfg), "system": runtime.GOOS,
+		"installed": isInstalled(),
+		"settings":  cfg, "labels": keyLabels(cfg), "system": runtime.GOOS,
 	})
 }
 

@@ -49,6 +49,10 @@ func attachConsole() {}
 // installFirst is for Windows. Here, install.sh installs.
 func installFirst() bool { return false }
 
+func isInstalled() bool { return false }
+
+func startUninstall() error { return errors.New("run install.sh --uninstall") }
+
 func openLibrary(dir string) (uintptr, error) {
 	return purego.Dlopen(filepath.Join(dir, "libtranscribe.so"), purego.RTLD_NOW|purego.RTLD_GLOBAL)
 }

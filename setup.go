@@ -193,7 +193,7 @@ func (d download) matches(path string) bool {
 }
 
 // get puts the file into dir. A download that was interrupted continues where it stopped.
-func (d download) get(dir, existing string, progress func(int64)) error {
+func (d download) get(ctx context.Context, dir, existing string, progress func(int64)) error {
 	if d.present(dir) {
 		return nil
 	}
@@ -216,9 +216,12 @@ func (d download) get(dir, existing string, progress func(int64)) error {
 	}
 	part := target + ".part"
 	for failures := 0; ; {
-		gained, err := d.resume(part, progress)
+		gained, err := d.resume(ctx, part, progress)
 		if err == nil {
 			break
+		}
+		if ctx.Err() != nil {
+			return errStopped
 		}
 		log.Printf("download %s: %v", d.file, err)
 		if gained > 0 {
@@ -226,7 +229,11 @@ func (d download) get(dir, existing string, progress func(int64)) error {
 		} else if failures++; failures == 5 {
 			return fmt.Errorf("the download stopped: %w", err)
 		}
-		time.Sleep(time.Duration(failures) * time.Second)
+		select {
+		case <-ctx.Done():
+			return errStopped
+		case <-time.After(time.Duration(failures) * time.Second):
+		}
 	}
 	if !d.matches(part) {
 		_ = os.Remove(part)
@@ -237,8 +244,10 @@ func (d download) get(dir, existing string, progress func(int64)) error {
 
 const downloadStall = 30 * time.Second
 
+var errStopped = errors.New("stopped by the user")
+
 // resume downloads what is missing at the end of a file, and returns how much it got.
-func (d download) resume(part string, progress func(int64)) (gained int64, err error) {
+func (d download) resume(stop context.Context, part string, progress func(int64)) (gained int64, err error) {
 	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE, 0o644)
 	if err != nil {
 		return 0, err
@@ -265,7 +274,7 @@ func (d download) resume(part string, progress func(int64)) (gained int64, err e
 	if at == d.size {
 		return 0, nil
 	}
-	ctx, cancel := context.WithCancelCause(context.Background())
+	ctx, cancel := context.WithCancelCause(stop)
 	defer cancel(nil)
 	stall := time.AfterFunc(downloadStall, func() { cancel(errors.New("no answer from the server")) })
 	defer stall.Stop()
@@ -316,10 +325,10 @@ func (d download) resume(part string, progress func(int64)) (gained int64, err e
 // part is something the app needs that a new computer may lack.
 type part struct {
 	name, hint string
-	essential  bool // nothing can be transcribed without it
-	size       int64
+	essential  bool  // nothing can be transcribed without it
+	size, done int64 // done is what an earlier download left
 	missing    func() bool
-	install    func(progress func(int64)) error
+	install    func(ctx context.Context, progress func(int64)) error
 }
 
 type partStatus struct {
@@ -334,11 +343,13 @@ type partStatus struct {
 // installer gets the missing parts.
 type installer struct {
 	parts    []part
-	finished func() // called after each run
+	finished func() // called after each run that the user didn't stop
+	stopFile string // remembers that the user stopped, or ""
 
 	mu      sync.Mutex
 	status  []partStatus // only parts that were missing at the start
 	running bool
+	stop    context.CancelFunc
 }
 
 func newInstaller(all []part) *installer {
@@ -346,7 +357,7 @@ func newInstaller(all []part) *installer {
 	for _, p := range all {
 		if p.missing() {
 			s.parts = append(s.parts, p)
-			s.status = append(s.status, partStatus{Name: p.name, Hint: p.hint, State: "missing", Size: p.size})
+			s.status = append(s.status, partStatus{Name: p.name, Hint: p.hint, State: "missing", Size: p.size, Done: p.done})
 		}
 	}
 	return s
@@ -366,12 +377,18 @@ func modelPart(cfg func() Config) part {
 		}
 		return list, size
 	}
-	_, size := needed()
+	list, size := needed()
+	done := int64(0)
+	for _, d := range list {
+		if info, err := os.Stat(filepath.Join(modelDir(cfg().dir), d.file+".part")); err == nil {
+			done += info.Size()
+		}
+	}
 	return part{
 		name: "Speech model", hint: "A download of " + megabytes(size) + ". It turns your voice into text on this computer.",
-		essential: true, size: size,
+		essential: true, size: size, done: done,
 		missing: func() bool { list, _ := needed(); return len(list) > 0 },
-		install: func(progress func(int64)) error {
+		install: func(ctx context.Context, progress func(int64)) error {
 			list, size := needed()
 			finished := int64(0)
 			for _, d := range list {
@@ -379,7 +396,7 @@ func modelPart(cfg func() Config) part {
 				if home, err := os.UserHomeDir(); err == nil { // T3 Code uses the same files
 					existing = filepath.Join(home, ".t3", "userdata", "speech", "models", d.file)
 				}
-				if err := d.get(modelDir(cfg().dir), existing, func(n int64) { progress(finished + n) }); err != nil {
+				if err := d.get(ctx, modelDir(cfg().dir), existing, func(n int64) { progress(finished + n) }); err != nil {
 					return err
 				}
 				finished += d.size
@@ -397,10 +414,11 @@ func megabytes(n int64) string {
 	return fmt.Sprintf("%.0f MB", float64(n)/1e6)
 }
 
-// interrupted reports whether only a model is missing that the app was downloading before.
-func (s *installer) interrupted(dir string) bool {
-	begun, _ := filepath.Glob(filepath.Join(modelDir(dir), "*.part"))
-	return len(s.parts) == 1 && len(begun) > 0
+// interrupted reports whether only a model is missing that the app was downloading before,
+// until something other than the user stopped it.
+func (s *installer) interrupted() bool {
+	_, err := os.Stat(s.stopFile)
+	return len(s.parts) == 1 && s.parts[0].done > 0 && err != nil
 }
 
 // Ready reports whether speech can be transcribed.
@@ -438,11 +456,29 @@ func (s *installer) Start() {
 	defer s.mu.Unlock()
 	if !s.running {
 		s.running = true
-		go s.run()
+		_ = os.Remove(s.stopFile)
+		ctx, stop := context.WithCancel(context.Background())
+		s.stop = stop
+		go s.run(ctx)
 	}
 }
 
-func (s *installer) run() {
+// Stop ends a download. What it got so far stays, for the next time.
+func (s *installer) Stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.running {
+		return
+	}
+	s.stop()
+	if s.stopFile != "" {
+		if err := os.WriteFile(s.stopFile, nil, 0o644); err != nil {
+			log.Printf("setup: %v", err)
+		}
+	}
+}
+
+func (s *installer) run(ctx context.Context) {
 	set := func(i int, change func(*partStatus)) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -450,14 +486,16 @@ func (s *installer) run() {
 	}
 	parts, _ := s.Status()
 	for i, p := range parts {
-		if p.State == "done" {
+		if p.State == "done" || ctx.Err() != nil {
 			continue
 		}
 		set(i, func(p *partStatus) { p.State, p.Error = "working", "" })
-		err := s.parts[i].install(func(n int64) { set(i, func(p *partStatus) { p.Done = n }) })
+		err := s.parts[i].install(ctx, func(n int64) { set(i, func(p *partStatus) { p.Done = n }) })
 		set(i, func(p *partStatus) {
 			p.State = "done"
-			if err != nil {
+			if errors.Is(err, errStopped) {
+				p.State = "missing"
+			} else if err != nil {
 				p.State, p.Error = "failed", err.Error()
 				log.Printf("setup, %s: %v", p.Name, err)
 			}
@@ -466,7 +504,10 @@ func (s *installer) run() {
 	s.mu.Lock()
 	s.running = false
 	s.mu.Unlock()
-	s.finished()
+	if ctx.Err() == nil || s.Complete() {
+		s.finished()
+	}
+	s.stop()
 }
 
 // setupInTerminal does the whole setup without a window.
@@ -483,7 +524,7 @@ func setupInTerminal(cfg Config, out io.Writer) error {
 		}
 		fmt.Fprintf(out, "%s: %s\n", p.name, p.hint)
 		shown := time.Now()
-		err := p.install(func(n int64) {
+		err := p.install(context.Background(), func(n int64) {
 			if p.size > 0 && time.Since(shown) > 5*time.Second {
 				shown = time.Now()
 				fmt.Fprintf(out, "  %d%%\n", n*100/p.size)
