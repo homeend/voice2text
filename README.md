@@ -63,7 +63,23 @@ transcribing. If something goes wrong, you hear a low tone, and hovering over th
 why. A recording stops by itself after 5 minutes.
 
 **History:** type to search, use the arrows to choose, and press Enter to paste into the window
-you came from. Ctrl+C only copies. You can also select part of a text with the mouse.
+you came from. Ctrl+C only copies. You can also select part of a text with the mouse. New texts
+show up by themselves.
+
+Every dictation is a file of its own. In the settings you choose the folder, the type and the
+names:
+
+- **Obsidian:** choose a folder in your vault and the type Markdown. The notes have the date and
+  the computer as properties. You can rename and edit them in Obsidian; the history shows the
+  changes. The app leaves all other notes alone.
+- **Several computers:** let them share a folder, for example with Obsidian Sync, Syncthing,
+  OneDrive or a network drive. The app doesn't sync by itself. File names contain the date, the
+  time, the computer's name and a short code that is different on every computer, such as
+  `2026-12-25 22.15.03 HOME-PC-a3f9c1.md`, so they never clash. The history shows the texts from
+  all computers.
+- **Deleting** a text in the history deletes its file, so with syncing it goes away everywhere.
+  **Delete all** and the setting **Keep** only delete files of the computer you're on.
+- If the folder can't be reached, new texts wait next to the settings and move there later.
 
 **Settings:** click the icon. You can change every key, use separate keys for start and stop,
 hold a key instead, choose and test the microphone, and more. Changes apply right away.
@@ -116,7 +132,7 @@ of GPU memory and crashes, only the worker dies, and the same recording is retri
 | `install_windows.go` | Installs, updates and uninstalls on Windows |
 | `pin_windows.go` | Asks Windows to pin the app to the taskbar |
 | `worker.go` | Calls the engine: finds speech, splits long recordings, transcribes |
-| `history.go` | Stores past transcriptions |
+| `history.go`, `note.go` | Stores past transcriptions as files, and names them |
 | `web.go`, `ui/` | The settings and history windows |
 | `*_windows.go`, `*_linux.go` | Shortcuts, microphone, pasting, sounds, windows and tray icon |
 

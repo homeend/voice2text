@@ -465,6 +465,37 @@ func TestDesktopInstall(t *testing.T) {
 	}
 }
 
+// TestDesktopChooseFolder presses the buttons of the real dialog, without the keyboard.
+func TestDesktopChooseFolder(t *testing.T) {
+	const ok, cancel = 1, 2
+	start := t.TempDir()
+	for button, want := range map[uintptr]string{ok: start, cancel: ""} {
+		type result struct {
+			dir string
+			err error
+		}
+		done := make(chan result, 1)
+		go func() { dir, err := chooseFolder(start); done <- result{dir, err} }()
+		title, _ := windows.UTF16PtrFromString("Folder for the history")
+		var dialog uintptr
+		waitFor(t, "folder dialog", func() bool {
+			dialog, _, _ = procFindWindow.Call(0, uintptr(unsafe.Pointer(title)))
+			return dialog != 0
+		})
+		time.Sleep(700 * time.Millisecond)
+		const wmCommand = 0x111
+		procPostMessage.Call(dialog, wmCommand, button, 0)
+		select {
+		case r := <-done:
+			if r.err != nil || r.dir != want && !sameFile(r.dir, want) {
+				t.Errorf("button %d: %q, %v; want %q", button, r.dir, r.err, want)
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatalf("button %d: the dialog stays open", button)
+		}
+	}
+}
+
 // TestDesktopScreens saves pictures of the pages, made by an invisible Edge.
 func TestDesktopScreens(t *testing.T) {
 	dir := os.Getenv("VOICE2TEXT_SCREENS")
