@@ -70,7 +70,7 @@ func TestInstall(t *testing.T) {
 	}
 	for name, yes := range map[string]bool{"start": true, "desktop": false, "startup": true} {
 		link := filepath.Join(p.shortcuts[name], "voice2text.lnk")
-		if got := shortcutTarget(link); yes && !strings.EqualFold(got, p.exe()) || !yes && got != "" {
+		if got := shortcutTarget(link); yes && !sameFile(got, p.exe()) || !yes && got != "" {
 			t.Errorf("%s: the shortcut starts %q", name, got)
 		}
 		if p.wanted()[name] != yes {

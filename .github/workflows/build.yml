@@ -35,7 +35,12 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - run: go vet .
-      - run: go test .
+      - name: Test
+        run: |
+          $log = go test . 2>&1 | ForEach-Object { "$_" }
+          $failed = $LASTEXITCODE
+          $log
+          if ($failed) { "::error::$(($log | Select-Object -First 25) -join '%0A')"; exit 1 }
       - name: Build
         run: |
           try { ./build.ps1 } catch {
