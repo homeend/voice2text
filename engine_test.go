@@ -44,7 +44,7 @@ func TestEngineFallsBackToCPU(t *testing.T) {
 	} {
 		cfg := defaultConfig()
 		cfg.Device, cfg.Model, cfg.dir = "gpu", model, t.TempDir()
-		e := newEngine(cfg, io.Discard)
+		e := newEngine(func() Config { return cfg }, io.Discard)
 		for range 2 {
 			if got, err := e.Transcribe(make([]float32, 3)); err != nil || got != want {
 				t.Errorf("%s: got %q, %v; want %q", model, got, err, want)
@@ -61,11 +61,25 @@ func TestEngineFallsBackToCPU(t *testing.T) {
 func TestEngineReportsCrash(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.Device, cfg.Model, cfg.dir = "gpu", "always-crashes", t.TempDir()
-	e := newEngine(cfg, io.Discard)
+	e := newEngine(func() Config { return cfg }, io.Discard)
 	defer e.Unload()
 	for range 2 {
 		if got, err := e.Transcribe(make([]float32, 3)); err == nil {
 			t.Errorf("got %q, want an error", got)
+		}
+	}
+}
+
+func TestEngineAppliesSettings(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Device, cfg.Model, cfg.dir = "gpu", "works", t.TempDir()
+	e := newEngine(func() Config { return cfg }, io.Discard)
+	defer e.Unload()
+	for _, device := range []string{"gpu", "cpu", "gpu"} {
+		cfg.Device = device
+		e.Refresh()
+		if got, err := e.Transcribe(make([]float32, 3)); err != nil || got != "3 on "+device {
+			t.Errorf("got %q, %v; want it on the %s", got, err, device)
 		}
 	}
 }

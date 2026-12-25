@@ -27,7 +27,7 @@ const (
 // engine owns the worker process: it starts it on demand, replaces it after a crash, and
 // stops it when idle.
 type engine struct {
-	cfg    Config
+	cfg    func() Config
 	logs   io.Writer
 	mu     sync.Mutex
 	worker *workerProc
@@ -38,16 +38,36 @@ type workerProc struct {
 	cmd     *exec.Cmd
 	in      io.WriteCloser
 	replies chan reply // closed when the process ends
-	device  string
+	device  string     // where it was started, which a fallback can change
+	source  modelSource
 }
 
-func newEngine(cfg Config, logs io.Writer) *engine { return &engine{cfg: cfg, logs: logs} }
+// modelSource is the settings that need a new worker when they change.
+type modelSource struct{ path, vad, language, device string }
+
+func sourceOf(cfg Config) modelSource {
+	return modelSource{cfg.modelPath(), cfg.vadPath(), cfg.Language, cfg.Device}
+}
+
+func newEngine(cfg func() Config, logs io.Writer) *engine { return &engine{cfg: cfg, logs: logs} }
 
 // Preload starts the worker so the model is ready by the time recording ends.
 func (e *engine) Preload() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.start(e.pickDevice())
+}
+
+// Refresh applies changed settings to a loaded model.
+func (e *engine) Refresh() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.worker == nil {
+		return
+	}
+	if err := e.start(e.pickDevice()); err != nil {
+		log.Printf("apply settings: %v", err)
+	}
 }
 
 func (e *engine) Transcribe(pcm []float32) (string, error) {
@@ -78,8 +98,8 @@ func (e *engine) Unload() {
 }
 
 func (e *engine) pickDevice() string {
-	if e.cfg.Device != "auto" {
-		return e.cfg.Device
+	if device := e.cfg().Device; device != "auto" {
+		return device
 	}
 	if free := availableMemory(); free < gpuMemoryNeeded {
 		log.Printf("using the CPU: only %.1f GB of memory left to allocate", float64(free)/(1<<30))
@@ -88,9 +108,13 @@ func (e *engine) pickDevice() string {
 	return "gpu"
 }
 
-// start makes sure a worker is running. A running worker keeps its device.
+// start makes sure a worker with the current settings is running. It keeps its device.
 func (e *engine) start(device string) error {
 	e.keepAlive()
+	if e.worker != nil && e.worker.source != sourceOf(e.cfg()) {
+		e.stop()
+		e.keepAlive()
+	}
 	if e.worker != nil {
 		select {
 		case r, open := <-e.worker.replies:
@@ -114,7 +138,8 @@ func (e *engine) launch(device string) error {
 		return err
 	}
 	begin := time.Now()
-	cmd := exec.Command(exe, "worker", engineDir(exe), e.cfg.modelPath(), e.cfg.vadPath(), device, e.cfg.Language)
+	src := sourceOf(e.cfg())
+	cmd := exec.Command(exe, "worker", engineDir(exe), src.path, src.vad, device, src.language)
 	cmd.Stderr = e.logs
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -127,7 +152,7 @@ func (e *engine) launch(device string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	w := &workerProc{cmd: cmd, in: in, replies: make(chan reply, 1), device: device}
+	w := &workerProc{cmd: cmd, in: in, replies: make(chan reply, 1), device: device, source: src}
 	go w.readReplies(out)
 	e.worker = w
 	r, err := w.wait(loadTimeout)
@@ -191,13 +216,14 @@ func (e *engine) request(pcm []float32) (string, error) {
 
 // keepAlive restarts the idle countdown.
 func (e *engine) keepAlive() {
-	if e.cfg.UnloadAfterMinutes == 0 {
-		return
-	}
 	if e.idle != nil {
 		e.idle.Stop()
 	}
-	e.idle = time.AfterFunc(time.Duration(e.cfg.UnloadAfterMinutes)*time.Minute, func() {
+	minutes := e.cfg().UnloadAfterMinutes
+	if minutes == 0 {
+		return
+	}
+	e.idle = time.AfterFunc(time.Duration(minutes)*time.Minute, func() {
 		log.Print("idle, unloading the model")
 		e.Unload()
 	})

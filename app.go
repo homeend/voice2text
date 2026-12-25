@@ -20,6 +20,7 @@ type sound int
 const (
 	soundStart sound = iota
 	soundStop
+	soundCancel
 	soundError
 )
 
@@ -28,26 +29,29 @@ const maxRecording = 5 * time.Minute
 type event int
 
 const (
-	keyDown event = iota
-	keyUp
+	keyStart event = iota
+	keyStartUp
+	keyStop
+	keyCancel
 )
 
-type recording interface {
+type recorder interface {
 	// Stop ends the recording and returns 16 kHz mono samples.
 	Stop() []float32
 }
 
 // app turns key events into text. Its functions are fields so tests can replace them.
 type app struct {
-	mode        string
-	appendSpace bool
-	preload     func() error
-	transcribe  func([]float32) (string, error)
-	record      func() (recording, error)
-	copyText    func(string) error
-	paste       func() error // nil = clipboard only
-	setState    func(state, string)
-	play        func(sound)
+	cfg        func() Config
+	preload    func() error
+	transcribe func([]float32) (string, error)
+	record     func(microphone string) (recorder, error)
+	// setRecording switches the stop and cancel keys on and off.
+	setRecording func(bool) error
+	copyText     func(string) error
+	paste        func(keys string) error
+	setState     func(state, string)
+	play         func(sound)
 }
 
 // run handles key events until the channel closes. Recordings are transcribed in order in
@@ -67,7 +71,7 @@ func (a *app) run(events <-chan event) {
 		<-done
 	}()
 
-	var rec recording
+	var rec recorder
 	var limit <-chan time.Time
 	pending := 0
 	problem := ""
@@ -88,7 +92,13 @@ func (a *app) run(events <-chan event) {
 				log.Printf("load model: %v", err)
 			}
 		}()
-		r, err := a.record()
+		r, err := a.record(a.cfg().Microphone)
+		if err == nil {
+			if err = a.setRecording(true); err != nil {
+				r.Stop()
+				_ = a.setRecording(false)
+			}
+		}
 		if err != nil {
 			log.Printf("record: %v", err)
 			problem = err.Error()
@@ -100,9 +110,16 @@ func (a *app) run(events <-chan event) {
 		a.play(soundStart)
 		show()
 	}
-	stop := func() {
+	end := func() []float32 {
 		pcm := rec.Stop()
 		rec, limit = nil, nil
+		if err := a.setRecording(false); err != nil {
+			log.Printf("release keys: %v", err)
+		}
+		return pcm
+	}
+	stop := func() {
+		pcm := end()
 		a.play(soundStop)
 		pending++
 		jobs <- pcm
@@ -114,12 +131,21 @@ func (a *app) run(events <-chan event) {
 			switch {
 			case !open:
 				if rec != nil {
-					rec.Stop()
+					end()
 				}
 				return
-			case ev == keyDown && rec == nil:
+			case ev == keyStart && rec == nil:
 				start()
-			case ev == keyDown && a.mode == "toggle", ev == keyUp && a.mode == "hold" && rec != nil:
+			case rec == nil:
+				// The key was pressed just as the recording ended.
+			case ev == keyCancel:
+				end()
+				a.play(soundCancel)
+				log.Print("recording cancelled")
+				show()
+			case ev == keyStop,
+				ev == keyStart && a.cfg().Mode == "toggle",
+				ev == keyStartUp && a.cfg().Mode == "hold":
 				stop()
 			}
 		case <-limit:
@@ -149,7 +175,8 @@ func (a *app) deliver(pcm []float32) string {
 		}
 		return "No speech heard"
 	}
-	if a.appendSpace {
+	cfg := a.cfg()
+	if cfg.AppendSpace {
 		text += " "
 	}
 	if err := a.copyText(text); err != nil {
@@ -157,10 +184,10 @@ func (a *app) deliver(pcm []float32) string {
 		a.play(soundError)
 		return "Could not use the clipboard"
 	}
-	if a.paste == nil {
+	if cfg.Paste == "none" {
 		return ""
 	}
-	if err := a.paste(); err != nil {
+	if err := a.paste(cfg.Paste); err != nil {
 		log.Printf("paste: %v", err)
 		a.play(soundError)
 		return "Not pasted; the text is in the clipboard"

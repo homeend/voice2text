@@ -120,7 +120,7 @@ func TestDesktopDictation(t *testing.T) {
 	a := &app{
 		mode: "hold", appendSpace: true,
 		preload:  func() error { return nil },
-		record:   func() (recording, error) { return fakeRecording(pcm), nil },
+		record:   func() (recorder, error) { return fakeRecording(pcm), nil },
 		copyText: clipboard.WriteAll,
 		transcribe: func(pcm []float32) (string, error) {
 			out, err := runExe(exe, "transcribe", *wavFile)

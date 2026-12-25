@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 	"unsafe"
 
@@ -16,8 +15,6 @@ var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
-	procRegisterHotKey   = user32.NewProc("RegisterHotKey")
-	procGetMessage       = user32.NewProc("GetMessageW")
 	procGetAsyncKeyState = user32.NewProc("GetAsyncKeyState")
 	procSendInput        = user32.NewProc("SendInput")
 	procMapVirtualKey    = user32.NewProc("MapVirtualKeyW")
@@ -85,53 +82,6 @@ func attachConsole() {
 func keyIsDown(vk uint16) bool {
 	r, _, _ := procGetAsyncKeyState.Call(uintptr(vk))
 	return r&0x8000 != 0
-}
-
-// listenHotkey registers the shortcut and reports presses and releases.
-func listenHotkey(c chord, events chan<- event) error {
-	const (
-		modAlt, modCtrl, modShift, modWin, modNoRepeat = 1, 2, 4, 8, 0x4000
-		wmHotkey                                       = 0x0312
-	)
-	flags := uintptr(modNoRepeat)
-	for _, vk := range c.mods {
-		flags |= map[uint16]uintptr{vkAlt: modAlt, vkCtrl: modCtrl, vkShift: modShift, vkLWin: modWin}[vk]
-	}
-	registered := make(chan error, 1)
-	go func() {
-		// Hotkey messages arrive on the thread that registered the hotkey.
-		runtime.LockOSThread()
-		if ok, _, err := procRegisterHotKey.Call(0, 1, flags, uintptr(c.key)); ok == 0 {
-			registered <- err
-			return
-		}
-		registered <- nil
-		var msg struct {
-			hwnd    uintptr
-			message uint32
-			wParam  uintptr
-			lParam  uintptr
-			time    uint32
-			x, y    int32
-			private uint32
-		}
-		for {
-			r, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
-			if int32(r) <= 0 {
-				return
-			}
-			if msg.message != wmHotkey {
-				continue
-			}
-			events <- keyDown
-			// Windows reports only the press, so watch for the release.
-			for keyIsDown(c.key) {
-				time.Sleep(10 * time.Millisecond)
-			}
-			events <- keyUp
-		}
-	}()
-	return <-registered
 }
 
 type keyboardInput struct {

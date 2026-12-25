@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
 	"log"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"unsafe"
 
 	"fyne.io/systray"
 	"github.com/atotto/clipboard"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 func runTray() {
@@ -29,68 +32,74 @@ func runTray() {
 		showError(err.Error())
 		return
 	}
-	key, err := parseChord(cfg.Hotkey)
+	events := make(chan event, 16)
+	keys := newHotkeys(events)
+	set := &settings{cfg: cfg, apply: keys.Apply}
+	eng := newEngine(set.Get, logs)
+	server := &settingsServer{settings: set, microphones: microphones, capture: captureChord}
+	url, err := server.listen()
 	if err != nil {
 		showError(err.Error())
 		return
 	}
-	events := make(chan event, 16)
-	if err := listenHotkey(key, events); err != nil {
-		showError(fmt.Sprintf("The shortcut %s can't be used: %v\n\nAnother program probably has it. Change \"hotkey\" in\n%s",
-			cfg.Hotkey, err, configPath(dir)))
-		return
-	}
 
-	eng := newEngine(cfg, logs)
 	a := &app{
-		mode:        cfg.Mode,
-		appendSpace: cfg.AppendSpace,
-		preload:     eng.Preload,
-		transcribe:  eng.Transcribe,
-		record:      func() (recording, error) { return startRecording(cfg.Microphone) },
-		copyText:    clipboard.WriteAll,
-		play:        func(sound) {},
-	}
-	if cfg.Sounds {
-		a.play = playSound
-	}
-	if cfg.Paste != "none" {
-		keys, err := parseChord(cfg.Paste)
-		if err != nil {
-			showError(err.Error())
-			return
-		}
-		a.paste = func() error { return sendChord(keys) }
+		cfg:          set.Get,
+		preload:      eng.Preload,
+		transcribe:   eng.Transcribe,
+		record:       startRecording,
+		setRecording: keys.SetRecording,
+		copyText:     clipboard.WriteAll,
+		paste:        pasteWith,
+		play: func(s sound) {
+			if set.Get().Sounds {
+				playSound(s)
+			}
+		},
 	}
 
 	systray.Run(func() {
 		status := systray.AddMenuItem("", "")
 		status.Disable()
 		systray.AddSeparator()
-		openConfig := systray.AddMenuItem("Edit settings", "Restart voice2text to apply changes")
+		openSettings := systray.AddMenuItem("Settings", "")
 		openLogFile := systray.AddMenuItem("Open log", "")
 		systray.AddSeparator()
 		quit := systray.AddMenuItem("Quit", "")
 
-		verb := "Hold"
-		if cfg.Mode == "toggle" {
-			verb = "Press"
-		}
-		a.setState = func(s state, problem string) {
-			text := fmt.Sprintf("%s %s and speak", verb, cfg.Hotkey)
-			switch {
-			case s == stateRecording:
-				text = "Recording"
-			case s == stateWorking:
-				text = "Transcribing"
-			case problem != "":
-				text = problem
-			}
-			systray.SetIcon(trayIcons[s])
+		var mu sync.Mutex
+		var now state
+		var problem string
+		refresh := func(cfg Config) { // needs mu
+			text := statusText(cfg, now, problem)
+			systray.SetIcon(trayIcons[now])
 			systray.SetTooltip(truncate("voice2text: "+text, 120))
 			status.SetTitle(truncate(text, 120))
 		}
+		a.setState = func(s state, p string) {
+			cfg := set.Get()
+			mu.Lock()
+			defer mu.Unlock()
+			now, problem = s, p
+			refresh(cfg)
+		}
+		set.onChange = func(cfg Config) {
+			mu.Lock()
+			defer mu.Unlock()
+			refresh(cfg)
+			go eng.Refresh()
+		}
 		a.setState(stateIdle, "")
+
+		systray.SetOnTapped(func() { go openSettingsWindow(url, dir) })
+		if err := keys.Apply(cfg); err != nil {
+			a.setState(stateIdle, err.Error())
+			log.Printf("shortcuts: %v", err)
+			go func() {
+				openSettingsWindow(url, dir)
+				showError(err.Error() + ".\n\nChoose another shortcut in the settings.")
+			}()
+		}
 		go func() {
 			if err := eng.Preload(); err != nil {
 				log.Printf("load model: %v", err)
@@ -101,26 +110,106 @@ func runTray() {
 		go func() {
 			for {
 				select {
-				case <-openConfig.ClickedCh:
-					openInNotepad(configPath(dir))
+				case <-openSettings.ClickedCh:
+					openSettingsWindow(url, dir)
 				case <-openLogFile.ClickedCh:
-					openInNotepad(filepath.Join(dir, appName+".log"))
+					startProgram("notepad.exe", filepath.Join(dir, appName+".log"))
 				case <-quit.ClickedCh:
 					systray.Quit()
 					return
 				}
 			}
 		}()
-	}, eng.Unload)
+	}, func() {
+		closeSettingsWindow()
+		eng.Unload()
+	})
 }
 
-func openInNotepad(path string) {
-	cmd := exec.Command("notepad.exe", path)
-	if err := cmd.Start(); err != nil {
-		log.Printf("open %s: %v", path, err)
+func statusText(cfg Config, s state, problem string) string {
+	name := func(key string) string {
+		c, err := parseChord(key)
+		if err != nil {
+			return ""
+		}
+		return c.label()
+	}
+	switch {
+	case s == stateRecording:
+		text := "Recording"
+		switch cfg.Mode {
+		case "toggle":
+			text += ", " + name(cfg.Hotkey) + " to stop"
+		case "start_stop":
+			text += ", " + name(cfg.StopKey) + " to stop"
+		}
+		if cancel := name(cfg.CancelKey); cancel != "" {
+			text += ", " + cancel + " to cancel"
+		}
+		return text
+	case s == stateWorking:
+		return "Transcribing"
+	case problem != "":
+		return problem
+	case cfg.Mode == "hold":
+		return "Hold " + name(cfg.Hotkey) + " and speak"
+	}
+	return "Press " + name(cfg.Hotkey) + " to start"
+}
+
+func pasteWith(keys string) error {
+	c, err := parseChord(keys)
+	if err != nil {
+		return err
+	}
+	return sendChord(c)
+}
+
+func settingsWindow() windows.HWND {
+	title, err := windows.UTF16PtrFromString(settingsTitle)
+	if err != nil {
+		return 0
+	}
+	h, _, _ := user32.NewProc("FindWindowW").Call(0, uintptr(unsafe.Pointer(title)))
+	return windows.HWND(h)
+}
+
+// openSettingsWindow shows the settings page in an Edge window without browser controls, or
+// in the default browser if Edge is missing.
+func openSettingsWindow(url, dir string) {
+	if h := settingsWindow(); h != 0 {
+		const restore = 9
+		user32.NewProc("ShowWindow").Call(uintptr(h), restore)
+		user32.NewProc("SetForegroundWindow").Call(uintptr(h))
 		return
 	}
+	const appPath = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, appPath, registry.QUERY_VALUE); err == nil {
+		defer k.Close()
+		if edge, _, err := k.GetStringValue(""); err == nil && startProgram(edge, "--app="+url,
+			"--user-data-dir="+filepath.Join(dir, "settings-window"), "--window-size=660,900",
+			"--no-first-run", "--no-default-browser-check") {
+			return
+		}
+	}
+	startProgram("rundll32.exe", "url.dll,FileProtocolHandler", url)
+}
+
+func closeSettingsWindow() {
+	if h := settingsWindow(); h != 0 {
+		const wmClose = 0x10
+		user32.NewProc("PostMessageW").Call(uintptr(h), wmClose, 0, 0)
+	}
+}
+
+func startProgram(name string, args ...string) bool {
+	cmd := exec.Command(name, args...)
+	if err := cmd.Start(); err != nil {
+		log.Printf("start %s: %v", name, err)
+		return false
+	}
 	go cmd.Wait()
+	return true
 }
 
 func truncate(s string, n int) string {

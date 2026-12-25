@@ -106,7 +106,7 @@ type waveRecording struct {
 	pin     runtime.Pinner
 }
 
-func startRecording(microphone string) (recording, error) {
+func startRecording(microphone string) (recorder, error) {
 	device, err := findMicrophone(microphone)
 	if err != nil {
 		return nil, err
@@ -222,9 +222,10 @@ func waveCall(p *windows.LazyProc, args ...uintptr) error {
 }
 
 var sounds = map[sound][]byte{
-	soundStart: tones(660, 880),
-	soundStop:  tones(880, 660),
-	soundError: tones(300, 300, 220),
+	soundStart:  tones(660, 880),
+	soundStop:   tones(880, 660),
+	soundCancel: tones(440, 440),
+	soundError:  tones(300, 300, 220),
 }
 
 func playSound(s sound) {

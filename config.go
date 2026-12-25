@@ -12,8 +12,10 @@ import (
 )
 
 type Config struct {
+	Mode               string `json:"mode"`                 // "toggle", "start_stop" or "hold"
 	Hotkey             string `json:"hotkey"`               // for example "win+f9"
-	Mode               string `json:"mode"`                 // "hold" or "toggle"
+	StopKey            string `json:"stop_key"`             // used by "start_stop"
+	CancelKey          string `json:"cancel_key"`           // or "none"
 	Language           string `json:"language"`             // "auto", "pl", "en", ...
 	Microphone         string `json:"microphone"`           // part of the device name; empty = Windows default
 	Device             string `json:"device"`               // "auto", "gpu" or "cpu"
@@ -30,8 +32,10 @@ const vadModel = "silero-vad-v6.2-F32.gguf"
 
 func defaultConfig() Config {
 	return Config{
+		Mode:               "toggle",
 		Hotkey:             "win+f9",
-		Mode:               "hold",
+		StopKey:            "win+f10",
+		CancelKey:          "esc",
 		Language:           "auto",
 		Device:             "auto",
 		Paste:              "ctrl+v",
@@ -51,14 +55,7 @@ func loadConfig(dir string) (Config, error) {
 	path := configPath(dir)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return cfg, err
-		}
-		data, err := json.MarshalIndent(cfg, "", "  ")
-		if err != nil {
-			return cfg, err
-		}
-		return cfg, os.WriteFile(path, append(data, '\n'), 0o644)
+		return cfg, cfg.save()
 	}
 	if err != nil {
 		return cfg, err
@@ -75,17 +72,72 @@ func loadConfig(dir string) (Config, error) {
 	return cfg, nil
 }
 
+func (c Config) save() error {
+	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	// Replacing the file in one step can't leave half a config behind.
+	tmp := configPath(c.dir) + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, configPath(c.dir))
+}
+
+// activeStopKey is the separate stop key, or "" when the mode doesn't use one.
+func (c Config) activeStopKey() string {
+	if c.Mode == "start_stop" {
+		return c.StopKey
+	}
+	return ""
+}
+
+func (c Config) validateKeys() error {
+	used := map[string]string{}
+	for _, k := range []struct {
+		name, use string
+		active    bool
+	}{
+		{c.Hotkey, "start", true},
+		{c.StopKey, "stop", c.activeStopKey() != ""},
+		{c.CancelKey, "cancel", true},
+	} {
+		if k.use == "cancel" && k.name == "none" {
+			continue
+		}
+		key, err := parseChord(k.name)
+		if err != nil {
+			return fmt.Errorf("%s key: %w", k.use, err)
+		}
+		if k.use == "start" && len(key.mods) == 0 && !key.rarelyTyped() {
+			return fmt.Errorf("%s alone would stop working in every other program. Add Ctrl, Shift, Alt or Win", key.label())
+		}
+		if !k.active {
+			continue
+		}
+		if other, taken := used[key.String()]; taken {
+			return fmt.Errorf("%s is already the %s key", key.label(), other)
+		}
+		used[key.String()] = k.use
+	}
+	return nil
+}
+
 func (c Config) validate() error {
-	if _, err := parseChord(c.Hotkey); err != nil {
-		return fmt.Errorf("hotkey: %w", err)
+	if err := c.validateKeys(); err != nil {
+		return err
 	}
 	if c.Paste != "none" {
 		if _, err := parseChord(c.Paste); err != nil {
 			return fmt.Errorf("paste: %w", err)
 		}
 	}
-	if !slices.Contains([]string{"hold", "toggle"}, c.Mode) {
-		return fmt.Errorf(`mode: %q is not "hold" or "toggle"`, c.Mode)
+	if !slices.Contains([]string{"toggle", "start_stop", "hold"}, c.Mode) {
+		return fmt.Errorf(`mode: %q is not "toggle", "start_stop" or "hold"`, c.Mode)
 	}
 	if !slices.Contains([]string{"auto", "gpu", "cpu"}, c.Device) {
 		return fmt.Errorf(`device: %q is not "auto", "gpu" or "cpu"`, c.Device)
@@ -127,6 +179,11 @@ var modifierKeys = map[string]uint16{"ctrl": vkCtrl, "shift": vkShift, "alt": vk
 var namedKeys = map[string]uint16{
 	"space": 0x20, "pause": 0x13, "scrolllock": 0x91, "insert": 0x2D, "delete": 0x2E,
 	"home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+	"esc": 0x1B, "enter": 0x0D, "tab": 0x09, "backspace": 0x08,
+	"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+	"num0": 0x60, "num1": 0x61, "num2": 0x62, "num3": 0x63, "num4": 0x64,
+	"num5": 0x65, "num6": 0x66, "num7": 0x67, "num8": 0x68, "num9": 0x69,
+	"num*": 0x6A, "num-": 0x6D, "num.": 0x6E, "num/": 0x6F,
 }
 
 func parseChord(s string) (chord, error) {
@@ -150,10 +207,6 @@ func parseChord(s string) (chord, error) {
 			return c, fmt.Errorf("%q: unknown key %q", s, p)
 		}
 	}
-	// A bare letter would stop that letter from being typed anywhere.
-	if len(c.mods) == 0 && (c.key == 0x20 || c.key >= '0' && c.key <= 'Z') {
-		return c, fmt.Errorf("%q: add ctrl, shift, alt or win", s)
-	}
 	return c, nil
 }
 
@@ -170,4 +223,48 @@ func keyCode(name string) uint16 {
 		}
 	}
 	return 0
+}
+
+// keyName is the reverse of keyCode, or "" for a key without a name.
+func keyName(vk uint16) string {
+	for name, code := range namedKeys {
+		if code == vk {
+			return name
+		}
+	}
+	switch {
+	case vk >= '0' && vk <= '9' || vk >= 'A' && vk <= 'Z':
+		return strings.ToLower(string(rune(vk)))
+	case vk >= 0x70 && vk < 0x70+24:
+		return fmt.Sprintf("f%d", vk-0x70+1)
+	}
+	return ""
+}
+
+// String writes the shortcut the way parseChord reads it, always in the same order.
+func (c chord) String() string {
+	var parts []string
+	for _, name := range []string{"ctrl", "shift", "alt", "win"} {
+		if slices.Contains(c.mods, modifierKeys[name]) {
+			parts = append(parts, name)
+		}
+	}
+	return strings.Join(append(parts, keyName(c.key)), "+")
+}
+
+// label is the shortcut for people, such as "Ctrl+Shift+D".
+func (c chord) label() string {
+	parts := strings.Split(c.String(), "+")
+	for i, p := range parts {
+		if p != "" {
+			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		}
+	}
+	return strings.Join(parts, "+")
+}
+
+// rarelyTyped reports whether the key can be taken from all programs without a modifier.
+func (c chord) rarelyTyped() bool {
+	return c.key >= 0x70 && c.key < 0x70+24 ||
+		slices.Contains([]string{"pause", "scrolllock", "insert"}, keyName(c.key))
 }

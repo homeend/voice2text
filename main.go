@@ -48,7 +48,7 @@ func runCommand(args []string) error {
 		if err != nil {
 			return err
 		}
-		eng := newEngine(cfg, os.Stderr)
+		eng := newEngine(func() Config { return cfg }, os.Stderr)
 		defer eng.Unload()
 		text, err := eng.Transcribe(pcm)
 		if err != nil {

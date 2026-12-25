@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -19,11 +20,12 @@ func TestParseChord(t *testing.T) {
 		"pause":        {nil, 0x13},
 	}
 	for in, want := range good {
-		if got, err := parseChord(in); err != nil || !reflect.DeepEqual(got, want) {
+		got, err := parseChord(in)
+		if err != nil || !reflect.DeepEqual(got, want) || got.String() != strings.ToLower(in) {
 			t.Errorf("parseChord(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "a", "space", "ctrl+", "foo+a", "ctrl+f25", "ctrl+ctrl+a", "ctrl"} {
+	for _, in := range []string{"", "ctrl+", "foo+a", "ctrl+f25", "ctrl+ctrl+a", "ctrl"} {
 		if got, err := parseChord(in); err == nil {
 			t.Errorf("parseChord(%q) = %v, want an error", in, got)
 		}
@@ -63,11 +65,11 @@ func TestConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("\xef\xbb\xbf" + `{"mode":"toggle"}`)
-	if cfg, err := loadConfig(dir); err != nil || cfg.Mode != "toggle" || cfg.Hotkey != "win+f9" {
+	write("\xef\xbb\xbf" + `{"mode":"hold","stop_key":"win+f9","cancel_key":"none"}`)
+	if cfg, err := loadConfig(dir); err != nil || cfg.Mode != "hold" || cfg.Hotkey != "win+f9" {
 		t.Errorf("partial config: %+v, %v", cfg, err)
 	}
-	for _, bad := range []string{`{"mode":"x"}`, `{"hotkey":"a"}`, `{"typo":1}`, `{"device":"tpu"}`, `{`} {
+	for _, bad := range []string{`{"mode":"x"}`, `{"hotkey":"a"}`, `{"hotkey":"esc"}`, `{"cancel_key":"win+f9"}`, `{"mode":"start_stop","stop_key":"Win+F9"}`, `{"typo":1}`, `{"device":"tpu"}`, `{`} {
 		write(bad)
 		if _, err := loadConfig(dir); err == nil {
 			t.Errorf("config %s was accepted", bad)
@@ -109,17 +111,21 @@ type fakeRecording []float32
 
 func (f fakeRecording) Stop() []float32 { return f }
 
-func runApp(t *testing.T, a *app, keys ...event) (copied []string, pastes int) {
+// runApp feeds key events to an app and returns the texts it copied and the keys it pasted with.
+func runApp(t *testing.T, cfg Config, a app, keys ...event) (copied, pasted []string) {
 	t.Helper()
+	recording := false
+	a.cfg = func() Config { return cfg }
 	a.preload = func() error { return nil }
 	a.setState = func(state, string) {}
 	a.play = func(sound) {}
 	a.copyText = func(s string) error { copied = append(copied, s); return nil }
-	if a.paste == nil {
-		a.paste = func() error { pastes++; return nil }
-	}
+	a.paste = func(keys string) error { pasted = append(pasted, keys); return nil }
 	if a.record == nil {
-		a.record = func() (recording, error) { return fakeRecording{1}, nil }
+		a.record = func(string) (recorder, error) { return fakeRecording{1}, nil }
+	}
+	if a.setRecording == nil {
+		a.setRecording = func(on bool) error { recording = on; return nil }
 	}
 	events := make(chan event)
 	done := make(chan struct{})
@@ -133,33 +139,69 @@ func runApp(t *testing.T, a *app, keys ...event) (copied []string, pastes int) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("app did not finish")
 	}
-	return copied, pastes
+	if recording {
+		t.Error("the stop and cancel keys were not given back")
+	}
+	return copied, pasted
+}
+
+func say(text string) func([]float32) (string, error) {
+	return func([]float32) (string, error) { return text, nil }
 }
 
 func TestAppModes(t *testing.T) {
-	say := func([]float32) (string, error) { return " hello ", nil }
-	copied, pastes := runApp(t, &app{mode: "hold", appendSpace: true, transcribe: say}, keyDown, keyUp, keyDown, keyUp)
-	if !reflect.DeepEqual(copied, []string{"hello ", "hello "}) || pastes != 2 {
-		t.Errorf("hold: copied %q, %d pastes", copied, pastes)
+	cases := []struct {
+		mode string
+		keys []event
+		want int // number of texts
+	}{
+		{"hold", []event{keyStart, keyStartUp, keyStart, keyStartUp}, 2},
+		{"hold", []event{keyStart, keyCancel, keyStartUp}, 0},
+		{"toggle", []event{keyStart, keyStartUp, keyStart, keyStartUp}, 1},
+		{"toggle", []event{keyStart, keyStartUp, keyCancel, keyStart, keyStartUp, keyStart}, 1},
+		{"start_stop", []event{keyStart, keyStartUp, keyStart, keyStartUp}, 0},
+		{"start_stop", []event{keyStart, keyStartUp, keyStop, keyStop, keyCancel}, 1},
+		{"start_stop", []event{keyStart, keyStartUp, keyCancel, keyStop}, 0},
 	}
-	copied, _ = runApp(t, &app{mode: "toggle", transcribe: say}, keyDown, keyUp, keyDown, keyUp)
-	if !reflect.DeepEqual(copied, []string{"hello"}) {
-		t.Errorf("toggle: copied %q", copied)
+	for _, c := range cases {
+		cfg := defaultConfig()
+		cfg.Mode = c.mode
+		copied, pasted := runApp(t, cfg, app{transcribe: say(" hello ")}, c.keys...)
+		if len(copied) != c.want || len(pasted) != c.want {
+			t.Errorf("%s %v: copied %q, pasted %q; want %d", c.mode, c.keys, copied, pasted, c.want)
+		}
+		if c.want > 0 && (copied[0] != "hello " || pasted[0] != "ctrl+v") {
+			t.Errorf("%s: copied %q, pasted with %q", c.mode, copied[0], pasted[0])
+		}
+	}
+	cfg := defaultConfig()
+	cfg.Paste, cfg.AppendSpace = "none", false
+	if copied, pasted := runApp(t, cfg, app{transcribe: say("hello")}, keyStart, keyStart); !reflect.DeepEqual(copied, []string{"hello"}) || pasted != nil {
+		t.Errorf("copy only: copied %q, pasted %q", copied, pasted)
 	}
 }
 
 func TestAppProblems(t *testing.T) {
-	silent := func([]float32) (string, error) { return "", nil }
-	if copied, pastes := runApp(t, &app{mode: "hold", transcribe: silent}, keyDown, keyUp); copied != nil || pastes != 0 {
-		t.Errorf("silence overwrote the clipboard: %q, %d pastes", copied, pastes)
+	cfg := defaultConfig()
+	if copied, _ := runApp(t, cfg, app{transcribe: say("")}, keyStart, keyStart); copied != nil {
+		t.Errorf("silence overwrote the clipboard: %q", copied)
 	}
 	broken := func([]float32) (string, error) { return "", errors.New("boom") }
-	if copied, _ := runApp(t, &app{mode: "hold", transcribe: broken}, keyDown, keyUp); copied != nil {
+	if copied, _ := runApp(t, cfg, app{transcribe: broken}, keyStart, keyStart); copied != nil {
 		t.Errorf("failure overwrote the clipboard: %q", copied)
 	}
-	// Without a microphone, the key release must not try to stop a recording.
-	noMic := func() (recording, error) { return nil, errors.New("no microphone") }
-	if copied, _ := runApp(t, &app{mode: "hold", record: noMic, transcribe: silent}, keyDown, keyUp); copied != nil {
+	noMic := func(string) (recorder, error) { return nil, errors.New("no microphone") }
+	if copied, _ := runApp(t, cfg, app{record: noMic, transcribe: say("x")}, keyStart, keyStop, keyCancel); copied != nil {
 		t.Errorf("no microphone: copied %q", copied)
+	}
+	// A recording that can't be stopped must not start.
+	noKeys := func(on bool) error {
+		if on {
+			return errors.New("taken")
+		}
+		return nil
+	}
+	if copied, _ := runApp(t, cfg, app{setRecording: noKeys, transcribe: say("x")}, keyStart, keyStop); copied != nil {
+		t.Errorf("no stop key: copied %q", copied)
 	}
 }
