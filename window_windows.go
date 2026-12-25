@@ -5,6 +5,7 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -15,7 +16,9 @@ import (
 
 var (
 	procFindWindow          = user32.NewProc("FindWindowW")
+	procFindWindowEx        = user32.NewProc("FindWindowExW")
 	procShowWindow          = user32.NewProc("ShowWindow")
+	procIsIconic            = user32.NewProc("IsIconic")
 	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
 	procPostMessage         = user32.NewProc("PostMessageW")
 	procGetWindowText       = user32.NewProc("GetWindowTextW")
@@ -26,10 +29,12 @@ type pages struct {
 	dir string
 	url func(page string) string
 
-	mu     sync.Mutex
-	target windows.HWND // where text picked from the history goes
+	mu      sync.Mutex
+	target  windows.HWND    // where text picked from the history goes
+	opening map[string]bool // started, but its window has no title yet
 }
 
+// pageWindow finds the page's own window.
 func pageWindow(page string) windows.HWND {
 	title, err := windows.UTF16PtrFromString("voice2text " + page) // the page's <title>
 	if err != nil {
@@ -39,15 +44,57 @@ func pageWindow(page string) windows.HWND {
 	return windows.HWND(h)
 }
 
-// open shows a page in an Edge window without browser controls, or in the default browser
-// if Edge is missing.
-func (p *pages) open(page string) {
+// anyPageWindow also finds a normal browser window that shows the page. Those add their own
+// name to the title.
+func anyPageWindow(page string) windows.HWND {
 	if h := pageWindow(page); h != 0 {
+		return h
+	}
+	for h := uintptr(0); ; {
+		if h, _, _ = procFindWindowEx.Call(0, h, 0, 0); h == 0 {
+			return 0
+		}
+		if strings.HasPrefix(windowTitle(windows.HWND(h)), "voice2text "+page+" ") && windows.IsWindowVisible(windows.HWND(h)) {
+			return windows.HWND(h)
+		}
+	}
+}
+
+func windowTitle(h windows.HWND) string {
+	var text [256]uint16
+	procGetWindowText.Call(uintptr(h), uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
+	return windows.UTF16ToString(text[:])
+}
+
+// open shows a page in an Edge window without browser controls, or in the default browser
+// if Edge is missing. A window that is open already comes to the front.
+func (p *pages) open(page string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if h := anyPageWindow(page); h != 0 {
 		const restore = 9
-		procShowWindow.Call(uintptr(h), restore)
+		if minimized, _, _ := procIsIconic.Call(uintptr(h)); minimized != 0 {
+			procShowWindow.Call(uintptr(h), restore)
+		}
 		procSetForegroundWindow.Call(uintptr(h))
 		return
 	}
+	if p.opening[page] {
+		return
+	}
+	if p.opening == nil {
+		p.opening = map[string]bool{}
+	}
+	p.opening[page] = true
+	go func() {
+		// The first start of Edge can take a while.
+		for begin := time.Now(); !p.isOpen(page) && time.Since(begin) < 15*time.Second; {
+			time.Sleep(50 * time.Millisecond)
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.opening, page)
+	}()
 	size := map[string]string{"settings": "680,940", "history": "640,720", "setup": "560,480"}[page]
 	const appPath = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, appPath, registry.QUERY_VALUE); err == nil {
@@ -61,7 +108,7 @@ func (p *pages) open(page string) {
 	startProgram("rundll32.exe", "url.dll,FileProtocolHandler", p.url(page))
 }
 
-func (p *pages) isOpen(page string) bool { return pageWindow(page) != 0 }
+func (p *pages) isOpen(page string) bool { return anyPageWindow(page) != 0 }
 
 func (p *pages) closePage(page string) {
 	if h := pageWindow(page); h != 0 {
@@ -100,13 +147,10 @@ func (p *pages) getTarget() windows.HWND {
 }
 
 func (p *pages) targetTitle() string {
-	h := p.getTarget()
-	if h == 0 {
-		return ""
+	if h := p.getTarget(); h != 0 {
+		return windowTitle(h)
 	}
-	var text [256]uint16
-	procGetWindowText.Call(uintptr(h), uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
-	return windows.UTF16ToString(text[:])
+	return ""
 }
 
 // pasteBack closes the history and pastes the clipboard into the window it was opened from.

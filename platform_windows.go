@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -21,6 +22,7 @@ var (
 	procMapVirtualKey    = user32.NewProc("MapVirtualKeyW")
 	procMemoryStatus     = kernel32.NewProc("GlobalMemoryStatusEx")
 	procAttachConsole    = kernel32.NewProc("AttachConsole")
+	procAllowForeground  = user32.NewProc("AllowSetForegroundWindow")
 )
 
 const winLabel = "Win"
@@ -36,10 +38,24 @@ func dataDir() string {
 	return filepath.Join(base, appName)
 }
 
-// platformCommand and listenCommands are for systems without global shortcuts.
+// platformCommand is for systems without global shortcuts.
 func platformCommand([]string) (bool, error) { return false, nil }
 
-func listenCommands(settings, quit func()) {}
+// startedAgain is signalled when the user starts the program while it is running.
+var startedAgain windows.Handle
+
+// listenCommands calls show each time the user starts the program again.
+func listenCommands(show, quit func()) {
+	go func() {
+		for {
+			if r, err := windows.WaitForSingleObject(startedAgain, windows.INFINITE); r != windows.WAIT_OBJECT_0 {
+				log.Printf("wait for a second start: %v", err)
+				return
+			}
+			show()
+		}
+	}()
+}
 
 // showProblem is not needed: the icon's tooltip shows problems.
 func showProblem(string) {}
@@ -69,16 +85,31 @@ func availableMemory() uint64 {
 	return s.availPage
 }
 
+// claimSingleInstance returns false if the program is running already, which then shows itself.
 func claimSingleInstance() bool {
-	name, err := windows.UTF16PtrFromString(`Local\voice2text`)
+	id := `Local\voice2text` + os.Getenv("VOICE2TEXT_INSTANCE") // a test can run next to the real one
+	name, err := windows.UTF16PtrFromString(id)
 	if err != nil {
 		return true
 	}
+	signal, _ := windows.UTF16PtrFromString(id + " started again")
 	// The handle stays open until the process exits, which is what holds the claim.
 	_, err = windows.CreateMutex(nil, false, name)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		showError("voice2text is already running. Look for its round icon near the clock.")
+		const anyProcess = ^uintptr(0)
+		procAllowForeground.Call(anyProcess) // or its window would open behind this one
+		h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, signal)
+		if err == nil {
+			err = windows.SetEvent(h)
+		}
+		if err != nil { // an older version
+			showError("voice2text is already running. Look for its round icon near the clock.")
+		}
 		return false
+	}
+	startedAgain, err = windows.CreateEvent(nil, 0, 0, signal)
+	if err != nil {
+		showError(err.Error())
 	}
 	return true
 }

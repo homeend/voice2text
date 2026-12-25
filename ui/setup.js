@@ -30,7 +30,7 @@ function write(selector, text) {
 
 function about(parts, running, ready) {
   if (parts.every((p) => p.state === "done")) return "It runs in the background, so you can close this window.";
-  if (running) return "This can take a while. You can close this window: the setup continues, and the window opens again when it's finished.";
+  if (running) return "This can take a while. It continues if you close this window. To see it again, start voice2text again or click its round icon.";
   const failed = parts.some((p) => p.state === "failed");
   if (ready) return `${failed ? "Something didn't work. " : ""}You can dictate already, but not everything will work.`;
   return failed ? "Something didn't work. You can't dictate yet." : "voice2text needs this before you can dictate. It's done only once.";
@@ -66,6 +66,8 @@ function show(answer) {
   if (complete) guide(answer);
   $("#start").hidden = running || complete;
   write("#start", parts.some((p) => p.state === "failed") ? "Try again" : "Set up");
+  // There is nothing else to see until the app can work.
+  $("#close").hidden = $("#settings").hidden = running || !ready;
   $("#close").classList.toggle("main", complete);
   $("main").hidden = false;
   if (running) setTimeout(refresh, 500);

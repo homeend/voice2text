@@ -37,10 +37,29 @@ func runTray() {
 	server := &webServer{}
 	windowsOf := &pages{dir: dir, url: server.url}
 	events := make(chan event, 16)
-	keys := newHotkeys(events, windowsOf.toggleHistory)
+	var setup *installer
+	// Until the app can work, the setup is the only window there is.
+	settingUp := func() bool {
+		_, running := setup.Status()
+		return running || !setup.Ready()
+	}
+	showApp := func() {
+		if settingUp() {
+			windowsOf.open("setup")
+		} else {
+			windowsOf.open("settings")
+		}
+	}
+	keys := newHotkeys(events, func(active windowRef) {
+		if settingUp() {
+			windowsOf.open("setup")
+		} else {
+			windowsOf.toggleHistory(active)
+		}
+	})
 	set := &settings{cfg: cfg, apply: keys.Apply}
 	eng := newEngine(set.Get, logs)
-	setup := newInstaller(allParts(set.Get))
+	setup = newInstaller(allParts(set.Get))
 	play := func(s sound) {
 		if set.Get().Sounds {
 			playSound(s)
@@ -99,6 +118,7 @@ func runTray() {
 		status := systray.AddMenuItem("", "")
 		status.Disable()
 		systray.AddSeparator()
+		openSetup := systray.AddMenuItem("Setup", "")
 		openHistory := systray.AddMenuItem("History", "")
 		openSettings := systray.AddMenuItem("Settings", "")
 		openLog := systray.AddMenuItem("Open log", "")
@@ -130,37 +150,42 @@ func runTray() {
 			refresh(cfg)
 			go eng.Refresh()
 		}
-		a.setState(stateIdle, "")
-
-		listenCommands(func() { windowsOf.open("settings") }, systray.Quit)
-		systray.SetOnTapped(func() { go windowsOf.open("settings") })
-		if err := keys.Apply(cfg); err != nil {
-			a.setState(stateIdle, err.Error())
-			log.Printf("shortcuts: %v", err)
-			go func() {
-				windowsOf.open("settings")
-				showError(err.Error() + ".\n\nChoose another shortcut in the settings.")
-			}()
+		listenCommands(showApp, systray.Quit)
+		systray.SetOnTapped(func() { go showApp() })
+		keysError := keys.Apply(cfg)
+		if keysError != nil {
+			log.Printf("shortcuts: %v", keysError)
 		}
-		loadFirst := func() {
+		var once sync.Once
+		getReady := func() {
+			openSetup.Hide()
+			openHistory.Show()
+			openSettings.Show()
+			a.setState(stateIdle, errorText(keysError))
+			if keysError != nil {
+				go func() {
+					windowsOf.open("settings")
+					showError(keysError.Error() + ".\n\nChoose another shortcut in the settings.")
+				}()
+			}
 			if err := load(); err != nil {
 				log.Printf("load model: %v", err)
 				showError("The speech model could not be loaded:\n" + err.Error())
 			}
 		}
-		readyBefore := setup.Ready()
-		if readyBefore {
-			go loadFirst()
+		if setup.Ready() {
+			go once.Do(getReady)
 		} else {
+			openHistory.Hide()
+			openSettings.Hide()
 			a.setState(stateIdle, errNotSetUp.Error())
 		}
 		setup.finished = func() {
 			if !windowsOf.isOpen("setup") { // the user closed it, and doesn't know how it went
 				windowsOf.open("setup")
 			}
-			if !readyBefore && setup.Ready() {
-				a.setState(stateIdle, "")
-				loadFirst()
+			if setup.Ready() {
+				once.Do(getReady)
 			}
 		}
 		if !setup.Complete() {
@@ -170,10 +195,12 @@ func runTray() {
 		go func() {
 			for {
 				select {
+				case <-openSetup.ClickedCh:
+					windowsOf.open("setup")
 				case <-openHistory.ClickedCh:
 					windowsOf.openHistoryToCopy()
 				case <-openSettings.ClickedCh:
-					windowsOf.open("settings")
+					showApp()
 				case <-openLog.ClickedCh:
 					openLogFile(filepath.Join(dir, appName+".log"))
 				case <-quit.ClickedCh:

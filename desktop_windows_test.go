@@ -346,12 +346,28 @@ func TestDesktopSettings(t *testing.T) {
 		waitFor(t, "settings window to close", func() bool { return !p.isOpen("settings") })
 	})
 	openTextWindow(t) // gives this process the right to open an active window
-	p.open("settings")
+	for range 4 {     // impatient clicks
+		p.open("settings")
+		time.Sleep(60 * time.Millisecond)
+	}
 	waitFor(t, "settings window", func() bool {
 		h := pageWindow("settings")
 		return h != 0 && windows.GetForegroundWindow() == h
 	})
-	time.Sleep(700 * time.Millisecond)
+	p.open("settings")
+	time.Sleep(1500 * time.Millisecond)
+	open := 0
+	for h := uintptr(0); ; {
+		if h, _, _ = procFindWindowEx.Call(0, h, 0, 0); h == 0 {
+			break
+		}
+		if windowTitle(windows.HWND(h)) == "voice2text settings" {
+			open++
+		}
+	}
+	if open != 1 {
+		t.Errorf("%d settings windows are open", open)
+	}
 	window := pageWindow("settings")
 	tap(t, window, "tab") // to the first choice, "One key"
 	tap(t, window, "down")
