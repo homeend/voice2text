@@ -30,7 +30,8 @@ MODIFIERS = (
 
 def on_key(window, event):
     """Tells the page about each shortcut, because web pages can't see the Super key reliably."""
-    if event.is_modifier:
+    pressed = Gdk.keyval_name(event.keyval) or ""
+    if pressed.startswith(("Control_", "Shift_", "Alt_", "Super_", "Meta_", "Hyper_", "ISO_", "Caps_", "Num_")):
         return False
     keymap = Gdk.Keymap.get_for_display(window.get_display())
     state = keymap.add_virtual_modifiers(event.state)
@@ -51,7 +52,10 @@ def on_key(window, event):
 
 
 view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
-window = Gtk.Window(title=title, default_width=int(width), default_height=int(height))
+# Leaves room for the title bar and the system's own bars on a small screen.
+monitors = Gdk.Display.get_default()
+screen = min((monitors.get_monitor(i).get_workarea().height for i in range(monitors.get_n_monitors())), default=800)
+window = Gtk.Window(title=title, default_width=int(width), default_height=min(int(height), screen - 100))
 window.set_icon_name("audio-input-microphone")
 window.add(view)
 window.connect("destroy", Gtk.main_quit)
