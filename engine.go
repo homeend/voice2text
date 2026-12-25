@@ -1,0 +1,219 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// gpuMemoryNeeded is the memory Windows must still be able to hand out before "auto" picks
+// the GPU. The Cohere model takes about 3.5 GB there, but under 1 GB on the CPU, where the
+// model file is mapped instead of copied.
+const gpuMemoryNeeded = 8 << 30
+
+const (
+	loadTimeout       = 2 * time.Minute
+	transcribeTimeout = 5 * time.Minute
+)
+
+// engine owns the worker process: it starts it on demand, replaces it after a crash, and
+// stops it when idle.
+type engine struct {
+	cfg    Config
+	logs   io.Writer
+	mu     sync.Mutex
+	worker *workerProc
+	idle   *time.Timer
+}
+
+type workerProc struct {
+	cmd     *exec.Cmd
+	in      io.WriteCloser
+	replies chan reply // closed when the process ends
+	device  string
+}
+
+func newEngine(cfg Config, logs io.Writer) *engine { return &engine{cfg: cfg, logs: logs} }
+
+// Preload starts the worker so the model is ready by the time recording ends.
+func (e *engine) Preload() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.start(e.pickDevice())
+}
+
+func (e *engine) Transcribe(pcm []float32) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.start(e.pickDevice()); err != nil {
+		return "", err
+	}
+	text, err := e.request(pcm)
+	if err != nil && e.worker.device == "gpu" {
+		log.Printf("GPU transcription failed, retrying on the CPU: %v", err)
+		e.stop()
+		if err := e.start("cpu"); err != nil {
+			return "", err
+		}
+		text, err = e.request(pcm)
+	}
+	if err != nil {
+		e.stop()
+	}
+	return text, err
+}
+
+func (e *engine) Unload() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stop()
+}
+
+func (e *engine) pickDevice() string {
+	if e.cfg.Device != "auto" {
+		return e.cfg.Device
+	}
+	if free := availableMemory(); free < gpuMemoryNeeded {
+		log.Printf("using the CPU: only %.1f GB of memory left to allocate", float64(free)/(1<<30))
+		return "cpu"
+	}
+	return "gpu"
+}
+
+// start makes sure a worker is running. A running worker keeps its device.
+func (e *engine) start(device string) error {
+	e.keepAlive()
+	if e.worker != nil {
+		select {
+		case r, open := <-e.worker.replies:
+			log.Printf("speech engine stopped while idle (open=%v, %q)", open, r.Error)
+			e.stop()
+		default:
+			return nil
+		}
+	}
+	err := e.launch(device)
+	if err != nil && device == "gpu" {
+		log.Printf("GPU start failed, using the CPU: %v", err)
+		err = e.launch("cpu")
+	}
+	return err
+}
+
+func (e *engine) launch(device string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	begin := time.Now()
+	cmd := exec.Command(exe, "worker", engineDir(exe), e.cfg.modelPath(), e.cfg.vadPath(), device, e.cfg.Language)
+	cmd.Stderr = e.logs
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	w := &workerProc{cmd: cmd, in: in, replies: make(chan reply, 1), device: device}
+	go w.readReplies(out)
+	e.worker = w
+	r, err := w.wait(loadTimeout)
+	if err != nil {
+		e.stop()
+		return err
+	}
+	log.Printf("model ready on %s in %d ms", r.Backend, time.Since(begin).Milliseconds())
+	return nil
+}
+
+func engineDir(exe string) string {
+	if dir := os.Getenv("VOICE2TEXT_ENGINE"); dir != "" {
+		return dir
+	}
+	return filepath.Join(filepath.Dir(exe), "engine")
+}
+
+func (w *workerProc) readReplies(out io.Reader) {
+	defer close(w.replies)
+	dec := json.NewDecoder(bufio.NewReader(out))
+	for {
+		var r reply
+		if err := dec.Decode(&r); err != nil {
+			return
+		}
+		w.replies <- r
+	}
+}
+
+func (w *workerProc) wait(timeout time.Duration) (reply, error) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case r, open := <-w.replies:
+		if !open {
+			return r, errors.New("the speech engine crashed; see the log")
+		}
+		if r.Error != "" {
+			return r, errors.New(r.Error)
+		}
+		return r, nil
+	case <-timer.C:
+		return reply{}, fmt.Errorf("the speech engine did not answer within %v", timeout)
+	}
+}
+
+func (e *engine) request(pcm []float32) (string, error) {
+	defer e.keepAlive()
+	begin := time.Now()
+	if err := writeRequest(e.worker.in, pcm); err != nil {
+		return "", err
+	}
+	r, err := e.worker.wait(transcribeTimeout)
+	if err == nil {
+		log.Printf("transcribed %.1f s on the %s in %d ms",
+			float64(len(pcm))/sampleRate, e.worker.device, time.Since(begin).Milliseconds())
+	}
+	return r.Text, err
+}
+
+// keepAlive restarts the idle countdown.
+func (e *engine) keepAlive() {
+	if e.cfg.UnloadAfterMinutes == 0 {
+		return
+	}
+	if e.idle != nil {
+		e.idle.Stop()
+	}
+	e.idle = time.AfterFunc(time.Duration(e.cfg.UnloadAfterMinutes)*time.Minute, func() {
+		log.Print("idle, unloading the model")
+		e.Unload()
+	})
+}
+
+func (e *engine) stop() {
+	if e.idle != nil {
+		e.idle.Stop()
+	}
+	if e.worker == nil {
+		return
+	}
+	w := e.worker
+	e.worker = nil
+	_ = w.cmd.Process.Kill()
+	for range w.replies { // let the reader finish before Wait closes its pipe
+	}
+	_ = w.cmd.Wait()
+}
