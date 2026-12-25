@@ -378,6 +378,10 @@ func TestDesktopScreens(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.pasteTarget = func() string { return "main.go – GoLand" }
+	s.setup = &installer{running: true, status: []partStatus{
+		{Name: "Ubuntu packages and paste permission", Hint: "Asks for your password. The permission lets programs you run press keys for you.", State: "failed", Error: "the password was not given"},
+		{Name: "Speech model", Hint: "A download of 2.4 GB. It turns your voice into text on this computer.", State: "working", Done: 4, Size: 10},
+	}}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`, registry.QUERY_VALUE)
 	if err != nil {
 		t.Fatal(err)
@@ -386,7 +390,7 @@ func TestDesktopScreens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for page, size := range map[string]string{"settings": "680,1200", "history": "640,720"} {
+	for page, size := range map[string]string{"settings": "680,1200", "history": "640,720", "setup": "560,460"} {
 		out, err := exec.Command(edge, "--headless", "--disable-gpu", "--hide-scrollbars", "--window-size="+size,
 			"--user-data-dir="+filepath.Join(p.dir, page), "--virtual-time-budget=3000",
 			"--screenshot="+filepath.Join(dir, page+".png"), s.url(page)).CombinedOutput()

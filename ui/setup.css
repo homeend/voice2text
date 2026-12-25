@@ -4,3 +4,4 @@ progress { display: block; width: 100%; height: 6px; margin-top: 8px; accent-col
 .part > span:first-child { flex: 1; }
 #note { margin: 12px 0 0; }
 #start { margin-top: 16px; min-width: 150px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #1b1d21); }
+.part .problem::first-letter { text-transform: uppercase; }
