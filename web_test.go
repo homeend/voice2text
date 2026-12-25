@@ -21,6 +21,7 @@ type settingsAnswer struct {
 	Level          float64
 	Target         string
 	Version        string
+	Autostart      bool
 	Folder         string
 	HistoryFolder  string `json:"history_folder"`
 	HistoryFiles   int    `json:"history_files"`
@@ -44,6 +45,7 @@ func testServer(t *testing.T) (*webServer, func(method, path, body string) setti
 		capture:     func(context.Context) (string, error) { return "ctrl+shift+d", nil },
 		listen:      func(string) (float64, error) { return 0.5, nil },
 		history:     newHistory(set.Get),
+		autostart:   func() (bool, bool) { return false, true },
 		pasteTarget: func() string { return "Notepad" },
 	}
 	return s, func(method, path, body string) (a settingsAnswer) {
@@ -89,6 +91,28 @@ func TestSettingsPageChangesConfig(t *testing.T) {
 	}
 	if a := call("POST", "/api/capture", ""); a.Key != "ctrl+shift+d" {
 		t.Errorf("captured %+v", a)
+	}
+}
+
+func TestAutostartSwitch(t *testing.T) {
+	s, call := testServer(t)
+	on := false
+	s.autostart = func() (bool, bool) { return on, true }
+	s.setAutostart = func(want bool) error {
+		if want && on {
+			return errors.New("twice")
+		}
+		on = want
+		return nil
+	}
+	if a := call("PUT", "/api/autostart", "true"); a.Error != "" || !a.Autostart {
+		t.Errorf("on: %+v", a)
+	}
+	if a := call("PUT", "/api/autostart", "true"); a.Error != "twice" || !a.Autostart {
+		t.Errorf("a failure: %+v", a)
+	}
+	if a := call("PUT", "/api/autostart", "false"); a.Error != "" || a.Autostart {
+		t.Errorf("off: %+v", a)
 	}
 }
 

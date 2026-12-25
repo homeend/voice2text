@@ -38,6 +38,45 @@ func TestAccelerators(t *testing.T) {
 	}
 }
 
+func TestLinuxAutostart(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	check := func(what string, want bool) {
+		t.Helper()
+		if on, possible := autostart(); on != want || !possible {
+			t.Errorf("%s: %v, %v", what, on, possible)
+		}
+	}
+	turn := func(on bool) {
+		t.Helper()
+		if err := setAutostart(on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn(false)
+	check("never on", false)
+	turn(true)
+	check("on", true)
+	path, _ := autostartFile()
+	exe, _ := os.Executable()
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), "\nExec=\""+exe+"\"\n") {
+		t.Errorf("starts something else: %s", data)
+	}
+	if tool, err := exec.LookPath("desktop-file-validate"); err == nil {
+		if out, err := exec.Command(tool, path).CombinedOutput(); err != nil {
+			t.Errorf("%s", out)
+		}
+	}
+	if err := os.WriteFile(path, append(data, "X-GNOME-Autostart-enabled=false\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check("switched off in the system", false)
+	turn(true)
+	check("on again", true)
+	turn(false)
+	check("off", false)
+}
+
 func TestGsettingsStrings(t *testing.T) {
 	for _, list := range [][]string{nil, {"/a/"}, {"/a/", `it's a \ "test"`}} {
 		if got := quotedStrings(quoteList(list)); !reflect.DeepEqual(got, list) {

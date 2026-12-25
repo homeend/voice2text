@@ -16,14 +16,17 @@ import (
 
 func testPlace(t *testing.T) place {
 	dir := t.TempDir()
-	p := place{dir: filepath.Join(dir, "Program ąę & files", appName), key: `Software\voice2text-test`, shortcuts: map[string]string{}}
+	p := place{dir: filepath.Join(dir, "Program ąę & files", appName), key: `Software\voice2text-test`, startupKey: `Software\voice2text-test-startup`, shortcuts: map[string]string{}}
 	for _, name := range []string{"start", "desktop", "startup"} {
 		p.shortcuts[name] = filepath.Join(dir, name)
 		if err := os.Mkdir(p.shortcuts[name], 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { _ = registry.DeleteKey(registry.CURRENT_USER, p.key) })
+	t.Cleanup(func() {
+		_ = registry.DeleteKey(registry.CURRENT_USER, p.key)
+		_ = registry.DeleteKey(registry.CURRENT_USER, p.startupKey)
+	})
 	return p
 }
 
@@ -115,6 +118,41 @@ func TestInstall(t *testing.T) {
 	if _, err := os.Stat(other); err != nil {
 		t.Error("deleted a shortcut that has nothing to do with the app")
 	}
+}
+
+func TestStartWithWindows(t *testing.T) {
+	p := testPlace(t)
+	check := func(what string, want bool, files int) {
+		t.Helper()
+		links, _ := filepath.Glob(filepath.Join(p.shortcuts["startup"], "*.lnk"))
+		if p.startsWithWindows() != want || len(links) != files {
+			t.Errorf("%s: %v, %d shortcuts", what, p.startsWithWindows(), len(links))
+		}
+	}
+	turn := func(on bool) {
+		t.Helper()
+		if err := p.startWithWindows(on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn(false)
+	check("never on", false, 0)
+	turn(true)
+	turn(true)
+	check("on", true, 1)
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, p.startupKey, registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	if err := k.SetBinaryValue("voice2text.lnk", []byte{3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8}); err != nil {
+		t.Fatal(err)
+	}
+	check("switched off in the Task Manager", false, 1)
+	turn(true)
+	check("on again", true, 1)
+	turn(false)
+	check("off", false, 0)
 }
 
 func TestCompareVersions(t *testing.T) {

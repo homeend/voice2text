@@ -11,7 +11,7 @@ fi
 
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 mine=("$share/voice2text" "$share/applications/voice2text.desktop" "$HOME/.local/bin/voice2text"
-    "$HOME/.config/autostart/voice2text.desktop")
+    "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/voice2text.desktop")
 system=(/etc/udev/rules.d/60-voice2text.rules /etc/modules-load.d/voice2text.conf)
 
 echo "This deletes voice2text with all its settings, history and the speech model:"

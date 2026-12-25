@@ -276,6 +276,7 @@ func demoServer(t *testing.T, texts ...string) (*webServer, *pages) {
 		settings:    &settings{cfg: cfg, apply: func(Config) error { return nil }, onChange: func(Config) {}},
 		history:     past,
 		microphones: microphones,
+		autostart:   func() (bool, bool) { return false, true },
 		capture:     captureChord,
 		copyText:    clipboard.WriteAll,
 		pasteTarget: p.targetTitle,

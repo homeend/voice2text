@@ -29,7 +29,7 @@ stop_app() {
 if [ "${1:-}" = --uninstall ]; then
     stop_app
     rm -rf "$app" "$data"/engine-*
-    rm -f "$launcher" "$command" "$HOME/.config/autostart/voice2text.desktop"
+    rm -f "$launcher" "$command" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/voice2text.desktop"
     sudo rm -f /etc/udev/rules.d/60-voice2text.rules /etc/modules-load.d/voice2text.conf
     echo "Removed. Settings, history and models are still in $data"
     exit 0
@@ -70,4 +70,4 @@ echo "== Check"
 setsid --fork "$app/voice2text" >/dev/null 2>&1 </dev/null
 echo
 echo "voice2text is running. Press Super+F9, speak, and press Super+F9 again."
-echo "To start it when you log in: cp '$launcher' ~/.config/autostart/"
+echo "To start it when you log in, turn that on in its settings."

@@ -81,8 +81,8 @@ func runTray(setUp bool) {
 		capture: captureChord, copyText: copyText,
 		chooseFolder: chooseFolder, openFolder: openFolder,
 		pasteTarget: windowsOf.targetTitle, closePage: windowsOf.closePage,
-		openSettings: showSettings,
-		leaveSetup:   func() { windowsOf.leaveSetup(setup.Complete()) }, quit: systray.Quit,
+		openSettings: showSettings, autostart: autostart, setAutostart: setAutostart,
+		leaveSetup: func() { windowsOf.leaveSetup(setup.Complete()) }, quit: systray.Quit,
 		pasteBack: func() {
 			paste := set.Get().Paste
 			if paste == "none" { // here the user did ask to paste

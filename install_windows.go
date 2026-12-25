@@ -27,15 +27,16 @@ import (
 
 // place is where an installed app keeps its things, apart from the user's data.
 type place struct {
-	dir       string
-	key       string            // in the registry, for Windows' list of installed apps
-	shortcuts map[string]string // folders by the names that the install window uses
+	dir        string
+	key        string            // in the registry, for Windows' list of installed apps
+	shortcuts  map[string]string // folders by the names that the install window uses
+	startupKey string            // in the registry, what the user switched off in the Task Manager
 }
 
 func userPlace() (place, error) {
-	p := place{key: `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + appName, shortcuts: map[string]string{}}
+	p := place{key: `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + appName, startupKey: switchedOff, shortcuts: map[string]string{}}
 	if trialDir != "" {
-		p.dir, p.key = filepath.Join(trialDir, "program"), p.key+" trial"
+		p.dir, p.key, p.startupKey = filepath.Join(trialDir, "program"), p.key+" trial", p.key+" trial"
 		for _, name := range []string{"start", "desktop", "startup"} {
 			p.shortcuts[name] = filepath.Join(trialDir, name)
 			if err := os.MkdirAll(p.shortcuts[name], 0o755); err != nil {
@@ -100,6 +101,7 @@ func (p place) wanted() map[string]bool {
 			want[name] = len(p.existing(name)) > 0
 		}
 	}
+	want["startup"] = p.startsWithWindows()
 	return want
 }
 
@@ -136,7 +138,13 @@ func (p place) install(source string, want map[string]bool, stop func() error) e
 		}
 		_ = os.Remove(old)
 	}
+	if err := p.startWithWindows(want["startup"]); err != nil {
+		return err
+	}
 	for name, folder := range p.shortcuts {
+		if name == "startup" {
+			continue
+		}
 		mine := filepath.Join(folder, appName+".lnk")
 		for _, link := range p.existing(name) { // they may start an old copy
 			if want[name] && strings.EqualFold(link, mine) {

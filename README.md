@@ -89,7 +89,7 @@ menu, the desktop or the taskbar. **Settings** is at the top of that window, and
 by right-clicking the icon.
 
 **Settings:** you can change every key, use separate keys for start and stop,
-hold a key instead, choose and test the microphone, and more. Changes apply right away.
+hold a key instead, choose and test the microphone, start the app when you log in, and more. Changes apply right away.
 
 ## Good to know
 

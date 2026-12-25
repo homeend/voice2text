@@ -1,6 +1,6 @@
 main { margin: 0 auto; padding: 20px 24px 64px; max-width: 640px; }
 h2 { margin: 24px 0 8px; font-size: 15px; font-weight: 600; }
-h2:first-child { margin-top: 0; }
+main > h2:first-child { margin-top: 0; }
 .row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 10px 14px; min-height: 52px;

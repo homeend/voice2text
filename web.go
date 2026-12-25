@@ -75,8 +75,10 @@ type webServer struct {
 	closePage    func(page string)                        //
 	leaveSetup   func()                                   // goes from the setup window to the settings
 	openSettings func()                                   // in their own window
-	quit         func()                                   // ends the app
-	routes       func(api *http.ServeMux)                 // more of them, or nil
+	autostart    func() (on, possible bool)               // whether the app starts at login
+	setAutostart func(bool) error
+	quit         func()                   // ends the app
+	routes       func(api *http.ServeMux) // more of them, or nil
 	base, token  string
 }
 
@@ -108,6 +110,14 @@ func (s *webServer) handler() http.Handler {
 		if err == nil {
 			cfg.HistoryName = completeName(cfg.HistoryName)
 			err = s.settings.Update(cfg)
+		}
+		s.sendSettings(w, err)
+	})
+	api.HandleFunc("PUT /api/autostart", func(w http.ResponseWriter, r *http.Request) {
+		var on bool
+		err := readJSON(w, r, &on)
+		if err == nil {
+			err = s.setAutostart(on)
 		}
 		s.sendSettings(w, err)
 	})
@@ -313,7 +323,9 @@ func keyLabels(cfg Config) map[string]string {
 // sendSettings always sends the settings in force, so the page can undo a refused change.
 func (s *webServer) sendSettings(w http.ResponseWriter, err error) {
 	cfg := s.settings.Get()
+	on, possible := s.autostart()
 	send(w, map[string]any{
+		"autostart": on, "can_autostart": possible,
 		"settings": cfg, "labels": keyLabels(cfg), "microphones": s.microphones(), "error": errorText(err),
 		"system": runtime.GOOS, "version": version,
 		"history_folder": cfg.historyDir(), "history_files": s.history.Own(), "in_vault": inVault(cfg.historyDir()),

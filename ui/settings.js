@@ -50,6 +50,9 @@ function show(answer) {
   $("#stop-row").hidden = settings.mode !== "start_stop";
   for (const b of $$("[data-off]")) b.hidden = settings[b.dataset.off] === "none";
   for (const b of $$("[data-key]")) b.textContent = labels[settings[b.dataset.key]] ?? "Off";
+  $("#startup").hidden = !answer.can_autostart;
+  $("#autostart").checked = answer.autostart;
+  $("#autostart-name").textContent = system === "linux" ? "Start when you log in" : "Start with Windows";
   $("#folder").value = answer.history_folder;
   $("#folder-question").hidden = true;
   folder = answer.history_folder;
@@ -95,6 +98,12 @@ for (const button of $$("[data-key]"))
     button.textContent = labels[settings[button.dataset.key]] ?? "Off";
     say(`Not changed: ${error}`, true);
   });
+
+$("#autostart").addEventListener("change", async () => {
+  const answer = await call("PUT", "/api/autostart", $("#autostart").checked);
+  show(answer);
+  say(answer.error || "Saved", !!answer.error);
+});
 
 // A new folder is only used after the question below it is answered.
 function askFolder(note = "") {
