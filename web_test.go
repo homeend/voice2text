@@ -18,6 +18,7 @@ type settingsAnswer struct {
 	Key, Error  string
 	Level       float64
 	Target      string
+	Version     string
 	Entries     []struct{ ID, Text string }
 }
 
@@ -57,6 +58,9 @@ func testServer(t *testing.T) (*webServer, func(method, path, body string) setti
 func TestSettingsPageChangesConfig(t *testing.T) {
 	s, call := testServer(t)
 	a := call("GET", "/api/settings", "")
+	if a.Version != version {
+		t.Errorf("version %q", a.Version)
+	}
 	if a.Settings.Hotkey != "win+f9" || a.Labels["win+f9"] != winLabel+"+F9" || a.Microphones[0] != "<Mic>" {
 		t.Errorf("got %+v", a)
 	}

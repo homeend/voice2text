@@ -149,7 +149,7 @@ func (s *webServer) handler() http.Handler {
 		h.Set("Cache-Control", "no-store")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'")
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			static.ServeHTTP(w, r)
 			return
@@ -196,7 +196,7 @@ func (s *webServer) sendSettings(w http.ResponseWriter, err error) {
 	cfg := s.settings.Get()
 	send(w, map[string]any{
 		"settings": cfg, "labels": keyLabels(cfg), "microphones": s.microphones(), "error": errorText(err),
-		"system": runtime.GOOS,
+		"system": runtime.GOOS, "version": version,
 	})
 }
 

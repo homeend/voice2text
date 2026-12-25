@@ -49,6 +49,7 @@ function show(answer) {
   $("#stop-row").hidden = settings.mode !== "start_stop";
   for (const b of $$("[data-off]")) b.hidden = settings[b.dataset.off] === "none";
   for (const b of $$("[data-key]")) b.textContent = labels[settings[b.dataset.key]] ?? "Off";
+  $("#version").textContent = `voice2text ${answer.version}`;
   $("main").hidden = false;
 }
 
