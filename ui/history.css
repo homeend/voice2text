@@ -7,7 +7,8 @@ main { display: grid; gap: 8px; padding: 12px 16px 64px; }
 article { padding: 8px 12px 10px; min-width: 0; scroll-margin: 72px 0 56px; }
 article.chosen { border-color: var(--accent); background: var(--chosen); }
 .top { display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
-time { color: var(--muted); font-size: 13px; }
+.when { color: var(--muted); font-size: 13px; }
+.machine:not(:empty)::before { content: " · "; white-space: pre; }
 .actions { display: flex; gap: 6px; visibility: hidden; }
 article:hover .actions, article:focus-within .actions, .chosen .actions { visibility: visible; }
 .actions button { padding: 3px 10px; font-size: 13px; }

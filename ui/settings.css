@@ -12,6 +12,14 @@ h2:first-child { margin-top: 0; }
 .choice:last-child, .choice:has(+ [hidden]) { border-radius: 0 0 7px 7px; }
 input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; flex: none; }
 select { width: 260px; }
+input[type="text"] {
+  width: 100%; min-width: 0; height: auto; flex: 1; font: inherit; color: inherit; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px;
+}
+.tall { flex-direction: column; align-items: stretch; gap: 8px; }
+#folder-question p { margin: 4px 0 10px; overflow-wrap: anywhere; }
+#example { overflow-wrap: anywhere; }
+.main { font-weight: 600; background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #1b1d21); }
 #version { float: right; color: var(--muted); font-size: 13px; font-weight: 400; }
 .controls { display: flex; gap: 8px; flex: none; }
 .key { min-width: 150px; font-weight: 600; }

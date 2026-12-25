@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -89,6 +90,22 @@ func showError(text string) { notify(text) }
 func showProblem(text string) { notify(text) }
 
 func openLogFile(path string) { startProgram("xdg-open", path) }
+
+func openFolder(dir string) { startProgram("xdg-open", dir) }
+
+//go:embed folder_linux.py
+var pythonFolder string
+
+// chooseFolder lets the user pick a folder. It returns "" if they cancel.
+func chooseFolder(start string) (string, error) {
+	cmd := exec.Command("python3", "-c", pythonFolder, start)
+	cmd.Stderr = log.Writer()
+	out, err := cmd.Output()
+	if err != nil {
+		return "", errors.New("could not open the window for choosing a folder. Type the path instead")
+	}
+	return strings.TrimSuffix(string(out), "\n"), nil
+}
 
 func startProgram(name string, args ...string) bool {
 	cmd := exec.Command(name, args...)

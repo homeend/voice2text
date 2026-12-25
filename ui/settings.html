@@ -64,12 +64,36 @@
       </select></label>
     <label class="row"><span>Add a space at the end<span class="hint">So the next dictation doesn't run into this one</span></span>
       <input type="checkbox" data-setting="append_space"></label>
-    <label class="row"><span>Keep in history<span class="hint">Stored only on this computer</span></span>
+    <label class="row">Play sounds <input type="checkbox" data-setting="sounds"></label>
+  </div>
+
+  <h2>History</h2>
+  <div class="panel">
+    <div class="row tall">
+      <label for="folder">Folder<span class="hint">Every dictation is a file in here. To use it in Obsidian, choose a folder in your vault.</span></label>
+      <span class="controls"><input type="text" id="folder" spellcheck="false" autocomplete="off">
+      <button id="browse">Browse</button><button id="open-folder">Open</button></span>
+      <div id="folder-question" hidden>
+        <p id="folder-text"></p>
+        <span class="controls"><button id="folder-move" class="main">Move them there</button>
+        <button id="folder-use">Leave them</button><button id="folder-cancel">Cancel</button></span>
+      </div>
+    </div>
+    <label class="row"><span>File type<span class="hint" id="type-hint"></span></span>
+      <select data-setting="history_format">
+        <option value="txt">Text (.txt)</option><option value="md">Markdown (.md)</option>
+      </select></label>
+    <div class="row tall">
+      <label for="names">File names<span class="hint" id="example"></span></label>
+      <input type="text" id="names" data-setting="history_name" spellcheck="false" autocomplete="off">
+      <span class="hint">You can use {date}, {time}, {machine}, {id}, {year}, {month} and {day}. A / makes a folder: {year}-{month}/{date} {time} {machine}-{id}</span>
+    </div>
+    <label class="row"><span>Keep<span class="hint">Deletes only files of this computer</span></span>
       <select data-setting="history_limit">
+        <option value="-1">Everything</option>
         <option value="100">Last 100 texts</option><option value="1000">Last 1,000 texts</option>
         <option value="10000">Last 10,000 texts</option><option value="0">Nothing new</option>
       </select></label>
-    <label class="row">Play sounds <input type="checkbox" data-setting="sounds"></label>
   </div>
 
   <h2>Speech model</h2>

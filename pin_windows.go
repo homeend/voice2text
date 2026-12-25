@@ -158,22 +158,17 @@ func pinState() string {
 func unpin(shortcut string) error {
 	list := windows.GUID{Data1: 0xA2A9545D, Data2: 0xA0C2, Data3: 0x42B4, Data4: [8]byte{0x97, 0x08, 0xA0, 0xB2, 0xBA, 0xDD, 0x77, 0xC8}}
 	idList := windows.GUID{Data1: 0x4CD19ADA, Data2: 0x25A5, Data3: 0x4A32, Data4: [8]byte{0xB3, 0xB7, 0x34, 0x7B, 0xEE, 0x5B, 0xE3, 0x6B}}
-	idItem := windows.GUID{Data1: 0x43826D1E, Data2: 0xE718, Data3: 0x42EE, Data4: [8]byte{0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE}}
-	path, err := windows.UTF16PtrFromString(shortcut)
-	if err != nil {
-		return err
-	}
 	return withShortcut(func(_, _ *comObject) error {
-		var pins, item *comObject
+		var pins *comObject
 		const inProcess, removeFromList = 1, 3
 		r, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&list)), 0, inProcess, uintptr(unsafe.Pointer(&idList)), uintptr(unsafe.Pointer(&pins)))
 		if int32(r) < 0 {
 			return windows.Errno(r)
 		}
 		defer pins.call(comRelease)
-		r, _, _ = procItemFromPath.Call(uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&idItem)), uintptr(unsafe.Pointer(&item)))
-		if int32(r) < 0 {
-			return windows.Errno(r)
+		item, err := shellItem(shortcut)
+		if err != nil {
+			return err
 		}
 		defer item.call(comRelease)
 		return pins.call(removeFromList, uintptr(unsafe.Pointer(item)))

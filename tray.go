@@ -30,11 +30,6 @@ func runTray(setUp bool) {
 		showError(err.Error())
 		return
 	}
-	past, err := openHistory(filepath.Join(dir, "history.jsonl"))
-	if err != nil {
-		showError(err.Error())
-		return
-	}
 	server := &webServer{}
 	windowsOf := &pages{dir: dir, url: server.url}
 	events := make(chan event, 16)
@@ -59,6 +54,10 @@ func runTray(setUp bool) {
 		}
 	})
 	set := &settings{cfg: cfg, apply: keys.Apply}
+	past := newHistory(set.Get)
+	if err := past.importOld(filepath.Join(dir, "history.jsonl")); err != nil {
+		log.Printf("old history: %v", err)
+	}
 	eng := newEngine(set.Get, logs)
 	setup = newInstaller(allParts(set.Get))
 	setup.stopFile = filepath.Join(modelDir(dir), "stopped")
@@ -70,6 +69,7 @@ func runTray(setUp bool) {
 	*server = webServer{
 		settings: set, history: past, setup: setup, microphones: microphones, listen: microphoneLevel,
 		capture: captureChord, copyText: copyText,
+		chooseFolder: chooseFolder, openFolder: openFolder,
 		pasteTarget: windowsOf.targetTitle, closePage: windowsOf.closePage,
 		leaveSetup: func() { windowsOf.leaveSetup(setup.Complete()) }, quit: systray.Quit,
 		pasteBack: func() {
@@ -110,9 +110,12 @@ func runTray(setUp bool) {
 		paste:        pasteWith,
 		play:         play,
 		remember: func(text string) {
-			if err := past.Add(text, set.Get().HistoryLimit); err != nil {
-				log.Printf("history: %v", err)
-			}
+			now := time.Now()
+			go func() { // a slow network drive must not hold up pasting
+				if err := past.Add(text, now); err != nil {
+					log.Printf("history: %v", err)
+				}
+			}()
 		},
 	}
 

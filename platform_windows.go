@@ -127,6 +127,8 @@ func copyText(text string) error { return clipboard.WriteAll(text) }
 
 func openLogFile(path string) { startProgram("notepad.exe", path) }
 
+func openFolder(dir string) { startProgram("explorer.exe", dir) }
+
 func openLibrary(dir string) (uintptr, error) {
 	// The altered search path lets the engine find its other DLLs next to itself.
 	h, err := windows.LoadLibraryEx(filepath.Join(dir, "transcribe.dll"), 0, windows.LOAD_WITH_ALTERED_SEARCH_PATH)

@@ -259,12 +259,9 @@ func TestDesktopCapture(t *testing.T) {
 // demoServer serves the real pages with made-up data.
 func demoServer(t *testing.T, texts ...string) (*webServer, *pages) {
 	cfg := desktopConfig(t)
-	past, err := openHistory(filepath.Join(cfg.dir, "history.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	past := newHistory(func() Config { return cfg })
 	for _, text := range texts {
-		if err := past.Add(text, 100); err != nil {
+		if err := past.Add(text, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

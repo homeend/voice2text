@@ -23,7 +23,10 @@ type Config struct {
 	Paste              string `json:"paste"`                // keys sent to paste, or "none" for clipboard only
 	AppendSpace        bool   `json:"append_space"`         // so consecutive dictations don't run together
 	Sounds             bool   `json:"sounds"`               //
-	HistoryLimit       int    `json:"history_limit"`        // 0 = store nothing
+	HistoryLimit       int    `json:"history_limit"`        // -1 = keep everything, 0 = store nothing
+	HistoryDir         string `json:"history_dir"`          // empty = next to the config
+	HistoryFormat      string `json:"history_format"`       // "txt" or "md"
+	HistoryName        string `json:"history_name"`         // pattern of the file names, see note.go
 	UnloadAfterMinutes int    `json:"unload_after_minutes"` // 0 = keep the model loaded
 	Model              string `json:"model"`                // file in the models folder, or a full path
 
@@ -47,7 +50,9 @@ func defaultConfig() Config {
 		Paste:              "ctrl+v",
 		AppendSpace:        true,
 		Sounds:             true,
-		HistoryLimit:       1000,
+		HistoryLimit:       -1,
+		HistoryFormat:      "txt",
+		HistoryName:        defaultHistoryName,
 		UnloadAfterMinutes: 15,
 		Model:              defaultModel,
 	}
@@ -74,6 +79,9 @@ func loadConfig(dir string) (Config, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&cfg); err != nil {
 		return cfg, fmt.Errorf("%s: %w", path, err)
+	}
+	if !bytes.Contains(data, []byte(`"history_format"`)) && cfg.HistoryLimit == 1000 {
+		cfg.HistoryLimit = -1 // the default before each dictation was a file
 	}
 	if err := cfg.validate(); err != nil {
 		return cfg, fmt.Errorf("%s: %w", path, err)
@@ -159,8 +167,17 @@ func (c Config) validate() error {
 	if c.Model == "" {
 		return errors.New("model: must not be empty")
 	}
-	if c.HistoryLimit < 0 {
-		return errors.New("history_limit: must not be negative")
+	if c.HistoryLimit < -1 {
+		return errors.New("history_limit: must be -1 or more")
+	}
+	if c.HistoryDir != "" && !filepath.IsAbs(c.HistoryDir) {
+		return errors.New("history folder: write the full path")
+	}
+	if !slices.Contains([]string{"txt", "md"}, c.HistoryFormat) {
+		return fmt.Errorf(`history_format: %q is not "txt" or "md"`, c.HistoryFormat)
+	}
+	if err := checkName(c.HistoryName); err != nil {
+		return err
 	}
 	if c.UnloadAfterMinutes < 0 {
 		return errors.New("unload_after_minutes: must not be negative")

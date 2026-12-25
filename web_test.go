@@ -6,20 +6,27 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type settingsAnswer struct {
-	Settings    Config
-	Labels      map[string]string
-	Microphones []string
-	Key, Error  string
-	Level       float64
-	Target      string
-	Version     string
-	Entries     []struct{ ID, Text string }
+	Settings       Config
+	Labels         map[string]string
+	Microphones    []string
+	Key, Error     string
+	Level          float64
+	Target         string
+	Version        string
+	Folder         string
+	HistoryFolder  string `json:"history_folder"`
+	HistoryFiles   int    `json:"history_files"`
+	HistoryExample string `json:"history_example"`
+	InVault        bool   `json:"in_vault"`
+	Entries        []struct{ ID, Text string }
 }
 
 func testServer(t *testing.T) (*webServer, func(method, path, body string) settingsAnswer) {
@@ -36,7 +43,7 @@ func testServer(t *testing.T) (*webServer, func(method, path, body string) setti
 		microphones: func() []string { return []string{"<Mic>"} },
 		capture:     func(context.Context) (string, error) { return "ctrl+shift+d", nil },
 		listen:      func(string) (float64, error) { return 0.5, nil },
-		history:     &history{path: filepath.Join(cfg.dir, "history.jsonl")},
+		history:     newHistory(set.Get),
 		pasteTarget: func() string { return "Notepad" },
 	}
 	return s, func(method, path, body string) (a settingsAnswer) {
@@ -120,7 +127,7 @@ func TestHistoryPage(t *testing.T) {
 	s.copyText = func(text string) error { copied = text; return nil }
 	s.pasteBack = func() { pasted <- true }
 	for _, text := range []string{"one", "two", "three"} {
-		if err := s.history.Add(text, 10); err != nil {
+		if err := s.history.Add(text, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,5 +152,61 @@ func TestHistoryPage(t *testing.T) {
 	}
 	if r := call("POST", "/api/microphone-test", ""); r.Level != 0.5 {
 		t.Errorf("microphone test: %+v", r)
+	}
+}
+
+func TestHistoryFolder(t *testing.T) {
+	s, call := testServer(t)
+	if err := s.history.Add("text", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before := s.settings.Get().historyDir()
+	vault := t.TempDir()
+	if err := os.Mkdir(filepath.Join(vault, ".obsidian"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.chooseFolder = func(start string) (string, error) {
+		if start != before {
+			t.Errorf("starts in %s", start)
+		}
+		return vault, nil
+	}
+	send := func(folder string, move bool) settingsAnswer {
+		body, _ := json.Marshal(map[string]any{"folder": folder, "move": move})
+		return call("POST", "/api/history-folder", string(body))
+	}
+	chosen := call("POST", "/api/history-folder/choose", "")
+	if chosen.Folder != filepath.Join(vault, "voice2text") {
+		t.Fatalf("in a vault: %+v", chosen)
+	}
+	for _, bad := range []string{"notes", filepath.Join(before, "file.txt")} {
+		put(t, filepath.Join(before, "file.txt"), "")
+		if a := send(bad, true); a.Error == "" || s.settings.Get().HistoryDir != "" {
+			t.Errorf("%s: %+v", bad, a)
+		}
+	}
+	a := send(" \""+chosen.Folder+"\" ", true)
+	if a.Error != "" || a.HistoryFolder != chosen.Folder || a.HistoryFiles != 1 || !a.InVault || len(filesIn(t, chosen.Folder)) != 1 {
+		t.Errorf("moved: %+v", a)
+	}
+	if a := send("", false); a.HistoryFolder != before || a.HistoryFiles != 0 || a.InVault || s.settings.Get().HistoryDir != "" {
+		t.Errorf("back to the usual folder: %+v", a)
+	}
+	a = call("PUT", "/api/settings", `{"history_format":"md","history_name":"{machine}"}`)
+	if a.Error != "" || a.Settings.HistoryName != "{machine} {date} {time} {id}" || !strings.HasSuffix(a.HistoryExample, s.history.here.id+".md") {
+		t.Errorf("names: %+v", a)
+	}
+	if a := call("PUT", "/api/settings", `{"history_name":"{what}"}`); a.Error == "" {
+		t.Error("an unknown placeholder was accepted")
+	}
+}
+
+func TestOldLimitBecomesEverything(t *testing.T) {
+	for old, want := range map[string]int{`{"history_limit":1000}`: -1, `{"history_limit":100}`: 100, `{"history_limit":1000,"history_format":"txt"}`: 1000, `{}`: -1} {
+		dir := t.TempDir()
+		put(t, configPath(dir), old)
+		if cfg, err := loadConfig(dir); err != nil || cfg.HistoryLimit != want {
+			t.Errorf("%s: %d, %v", old, cfg.HistoryLimit, err)
+		}
 	}
 }

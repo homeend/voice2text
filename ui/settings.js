@@ -1,4 +1,5 @@
 let settings, labels, system, waiting = false;
+let folder = "", files = 0; // where the history is now, and how much of it is from this computer
 
 // On Linux, only the window that has the focus can see a shortcut, so this page reads it.
 function pressedHere(signal) {
@@ -40,7 +41,7 @@ function show(answer) {
     const value = settings[input.dataset.setting];
     if (input.type === "checkbox") { input.checked = value; continue; }
     // A value set by hand, or a microphone that isn't connected right now.
-    if (![...input.options].some((o) => o.value === String(value)))
+    if (input.options && ![...input.options].some((o) => o.value === String(value)))
       input.add(new Option(input === mics ? `${value} (not connected)` : value, value));
     input.value = value;
   }
@@ -49,6 +50,13 @@ function show(answer) {
   $("#stop-row").hidden = settings.mode !== "start_stop";
   for (const b of $$("[data-off]")) b.hidden = settings[b.dataset.off] === "none";
   for (const b of $$("[data-key]")) b.textContent = labels[settings[b.dataset.key]] ?? "Off";
+  $("#folder").value = answer.history_folder;
+  $("#folder-question").hidden = true;
+  folder = answer.history_folder;
+  files = answer.history_files;
+  $("#example").textContent = `For example: ${answer.history_example}`;
+  $("#type-hint").textContent = settings.history_format === "md" ? "With date and computer as properties for Obsidian"
+    : answer.in_vault ? "This folder is in an Obsidian vault, and Obsidian shows only Markdown files" : "Existing files stay as they are";
   $("#version").textContent = `voice2text ${answer.version}`;
   $("main").hidden = false;
 }
@@ -62,7 +70,11 @@ async function save(change) {
 for (const input of $$("[data-setting]"))
   input.addEventListener("change", () => {
     const name = input.dataset.setting;
-    save({ [name]: input.type === "checkbox" ? input.checked : typeof settings[name] === "number" ? Number(input.value) : input.value });
+    const value = input.type === "checkbox" ? input.checked : typeof settings[name] === "number" ? Number(input.value) : input.value;
+    save({ [name]: value }).then(() => {
+      if (name === "history_name" && settings[name] !== value && !$("#status").classList.contains("error"))
+        say("Saved. Files need the date, time and {id}, so that none get mixed up");
+    });
   });
 for (const radio of $$("[name=mode]"))
   radio.addEventListener("change", () => save({ mode: radio.value }));
@@ -83,6 +95,48 @@ for (const button of $$("[data-key]"))
     button.textContent = labels[settings[button.dataset.key]] ?? "Off";
     say(`Not changed: ${error}`, true);
   });
+
+// A new folder is only used after the question below it is answered.
+function askFolder(note = "") {
+  const to = $("#folder").value.trim();
+  if (!to || to === folder) return cancelFolder();
+  $("#folder-text").textContent = `${note}Save new dictations in ${to}?` + (files ? ` There ${files === 1 ? "is 1 file" : `are ${files} files`} of this computer in the old folder.` : "");
+  $("#folder-move").hidden = !files;
+  $("#folder-use").textContent = files ? "Leave them there" : "Use this folder";
+  $("#folder-use").classList.toggle("main", !files);
+  $("#folder-question").hidden = false;
+  $("#folder-question").scrollIntoView({ block: "nearest" });
+}
+function cancelFolder() {
+  $("#folder").value = folder;
+  $("#folder-question").hidden = true;
+}
+async function useFolder(move) {
+  const to = $("#folder").value;
+  say(move ? "Moving the files" : "Saving");
+  const answer = await call("POST", "/api/history-folder", { folder: to, move });
+  show(answer);
+  if (answer.error) { say(answer.error, true); if (folder !== to) { $("#folder").value = to; } return; }
+  say("Saved");
+}
+$("#folder").addEventListener("change", () => askFolder());
+$("#folder").addEventListener("keydown", (e) => { if (e.key === "Enter") askFolder(); });
+$("#folder-move").addEventListener("click", () => useFolder(true));
+$("#folder-use").addEventListener("click", () => useFolder(false));
+$("#folder-cancel").addEventListener("click", cancelFolder);
+$("#browse").addEventListener("click", async () => {
+  $("#browse").disabled = true;
+  const { folder: chosen, vault, error } = await call("POST", "/api/history-folder/choose");
+  $("#browse").disabled = false;
+  if (error) return say(error, true);
+  if (!chosen) return;
+  $("#folder").value = chosen;
+  askFolder(vault ? "This is an Obsidian vault, so the notes get a folder of their own in it. " : "");
+});
+$("#open-folder").addEventListener("click", async () => {
+  const { error } = await call("POST", "/api/history-folder/open");
+  if (error) say(error, true);
+});
 
 $("#test").addEventListener("click", async () => {
   $("#test").disabled = true;

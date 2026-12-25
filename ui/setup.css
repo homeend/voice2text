@@ -7,7 +7,6 @@ h2 { font-size: 18px; }
 #note { font-weight: 600; }
 .buttons { display: flex; gap: 8px; margin-top: 16px; }
 .buttons button { min-width: 130px; }
-.main { font-weight: 600; background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #1b1d21); }
 kbd { flex: none; padding: 4px 10px; font: inherit; font-weight: 600; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 #status:empty { display: none; }
 .part .problem::first-letter { text-transform: uppercase; }
