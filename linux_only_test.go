@@ -77,6 +77,50 @@ func TestLinuxAutostart(t *testing.T) {
 	check("off", false)
 }
 
+// TestInstallPackages runs the script with an apt-get that refuses some packages.
+func TestInstallPackages(t *testing.T) {
+	if data, _ := os.ReadFile("/etc/os-release"); !strings.Contains(string(data), "UBUNTU_CODENAME=") {
+		t.Skip("not Ubuntu")
+	}
+	const apt = `#!/bin/sh
+case "$*" in
+*update*) exit 0 ;;
+*nowhere*) exit 1 ;;
+*outdated*) case "$*" in *sourcelist=/tmp/voice2text.*) ;; *) exit 1 ;; esac ;;
+esac
+for last; do :; done
+echo "got $last"
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/apt-get", []byte(apt), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	for _, c := range []struct {
+		packages string
+		works    bool
+		want     []string
+	}{
+		{"one two", true, []string{"got two"}},
+		{"one outdated two", true, []string{"got one", "got two", "got outdated"}},
+		{"nowhere outdated two", false, []string{"got two", "got outdated", "Ubuntu could not install: nowhere"}},
+	} {
+		out, err := exec.Command("/bin/sh", "-c", "set -e\npackages='"+c.packages+"'\n"+installPackages).CombinedOutput()
+		if (err == nil) != c.works {
+			t.Errorf("%s: %v", c.packages, err)
+		}
+		var got []string
+		for line := range strings.Lines(string(out)) {
+			if strings.HasPrefix(line, "got ") || strings.HasPrefix(line, "Ubuntu could") {
+				got = append(got, strings.TrimSpace(line))
+			}
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %q, want %q\n%s", c.packages, got, c.want, out)
+		}
+	}
+}
+
 func TestGsettingsStrings(t *testing.T) {
 	for _, list := range [][]string{nil, {"/a/"}, {"/a/", `it's a \ "test"`}} {
 		if got := quotedStrings(quoteList(list)); !reflect.DeepEqual(got, list) {

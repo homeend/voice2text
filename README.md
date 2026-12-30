@@ -32,6 +32,9 @@ It asks for your password to install packages and to allow pasting, and download
 model (2.4 GB, once). You can also just start `voice2text-linux/voice2text`: it opens a window
 that does the same, but doesn't add the app to your programs.
 
+To update, or to repair a setup that failed, run the same two lines again. Your settings, history
+and the speech model stay.
+
 If something doesn't work, run `~/.local/bin/voice2text check`. It tells you what's missing.
 To remove the program, run `bash voice2text-linux/install.sh --uninstall`. To delete the settings,
 history and model too, run [remove.sh](linux/remove.sh).

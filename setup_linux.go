@@ -55,14 +55,51 @@ func systemParts() []part {
 	}}
 }
 
+// installPackages installs $packages. When apt can't, for example because the computer has
+// updated libraries but no longer gets updates, it takes what is left from Ubuntu's own server.
+// That server is only used here and is not added to the computer's package sources.
+const installPackages = `
+export DEBIAN_FRONTEND=noninteractive
+other=
+install() { apt-get install -y --no-install-recommends --no-remove -o DPkg::Lock::Timeout=300 $other "$@"; }
+install_each() {
+	failed=
+	for package in "$@"; do install "$package" || failed="$failed $package"; done
+}
+
+apt-get update -qq || echo 'Could not refresh the package list, trying anyway'
+if install $packages; then exit 0; fi
+echo 'That did not work, trying the packages one by one'
+install_each $packages
+
+codename=$(. /etc/os-release && echo "$UBUNTU_CODENAME")
+keys=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+if [ -n "$failed" ] && [ -n "$codename" ] && [ -e $keys ]; then
+	echo "Trying Ubuntu's own server for:$failed"
+	temp=$(mktemp -d /tmp/voice2text.XXXXXX)
+	trap 'rm -rf "$temp"' EXIT
+	chmod 755 "$temp" # apt downloads as another user
+	mkdir -p "$temp/lists/partial"
+	for suite in $codename $codename-updates $codename-security; do
+		echo "deb [signed-by=$keys] http://archive.ubuntu.com/ubuntu $suite main universe"
+	done > "$temp/ubuntu.list"
+	other="-o Dir::Etc::sourcelist=$temp/ubuntu.list -o Dir::Etc::sourceparts=/dev/null -o Dir::State::lists=$temp/lists
+		-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::Always-Include-Phased-Updates=true"
+	if apt-get update -qq -o APT::Update::Error-Mode=any $other; then install_each $failed; fi
+fi
+if [ -n "$failed" ]; then
+	echo "Ubuntu could not install:$failed"
+	exit 1
+fi
+`
+
+// systemScript allows pasting first, so that it works even if a package can't be installed.
 func systemScript(packages []string) string {
-	script := "set -e\n"
+	script := "set -e\n" + allowPasting
 	if len(packages) > 0 {
-		script += "export DEBIAN_FRONTEND=noninteractive\n" +
-			"apt-get update -qq || echo 'Could not refresh the package list, trying anyway'\n" +
-			"apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=300 " + strings.Join(packages, " ") + "\n"
+		script += "packages='" + strings.Join(packages, " ") + "'\n" + installPackages
 	}
-	return script + allowPasting
+	return script
 }
 
 func hasCommand(name string) bool {
@@ -133,7 +170,9 @@ func runAsRoot(script string) error {
 		cmd.Stdout, cmd.Stderr = &out, &out
 	}
 	err := cmd.Run()
-	log.Printf("system setup: %s", strings.TrimSpace(out.String()))
+	if !inTerminal { // otherwise the user has seen it
+		log.Printf("system setup: %s", strings.TrimSpace(out.String()))
+	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && command[0] == "pkexec" && (exit.ExitCode() == 126 || exit.ExitCode() == 127) {
 		return errors.New("the password was not given")
