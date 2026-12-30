@@ -12,6 +12,20 @@ main > h2:first-child { margin-top: 0; }
 .choice:last-child, .choice:has(+ [hidden]) { border-radius: 0 0 7px 7px; }
 input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; flex: none; }
 select { width: 260px; }
+/* The web engine on Linux cuts off the tick at the edge, and needs more room in a list. */
+.native select { width: 290px; }
+.native :is([type="checkbox"], [type="radio"]) {
+  appearance: none; display: grid; place-content: center;
+  background: var(--bg); border: 1px solid var(--muted); border-radius: 4px;
+}
+.native [type="radio"] { border-radius: 50%; }
+.native :is([type="checkbox"], [type="radio"]):checked { background: var(--accent); border-color: var(--accent); }
+.native :is([type="checkbox"], [type="radio"]):checked::before {
+  content: ""; width: 12px; height: 12px; background: light-dark(#fff, #1b1d21);
+  clip-path: polygon(8% 52%, 20% 40%, 40% 60%, 80% 18%, 92% 30%, 40% 84%);
+}
+.native [type="radio"]:checked::before { width: 8px; height: 8px; border-radius: 50%; clip-path: none; }
+.native input:disabled { opacity: .6; }
 input[type="text"] {
   width: 100%; min-width: 0; height: auto; flex: 1; font: inherit; color: inherit; background: var(--bg);
   border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px;

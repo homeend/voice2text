@@ -9,7 +9,7 @@ function pressedHere(signal) {
     window.onShortcut = resolve;
     addEventListener("keydown", (e) => {
       e.preventDefault();
-      if (new URLSearchParams(location.search).has("native") || ["Control", "Shift", "Alt", "Meta", "OS", "Super"].includes(e.key)) return;
+      if (native || ["Control", "Shift", "Alt", "Meta", "OS", "Super"].includes(e.key)) return;
       const key = e.code.startsWith("Digit") ? e.code.slice(5) : e.code.startsWith("Numpad") ? `num${e.key}` : names[e.key] ?? e.key.toLowerCase();
       resolve([e.ctrlKey && "ctrl", e.shiftKey && "shift", e.altKey && "alt", e.metaKey && "win", key].filter(Boolean).join("+"));
     }, { capture: true, signal });

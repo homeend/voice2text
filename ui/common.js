@@ -1,4 +1,6 @@
 const token = new URLSearchParams(location.search).get("token");
+const native = new URLSearchParams(location.search).has("native"); // the app's own window on Linux
+document.documentElement.classList.toggle("native", native);
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => document.querySelectorAll(selector);
 
