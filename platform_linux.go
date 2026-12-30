@@ -97,13 +97,27 @@ var pythonFolder string
 
 // chooseFolder lets the user pick a folder. It returns "" if they cancel.
 func chooseFolder(start string) (string, error) {
-	cmd := exec.Command("python3", "-c", pythonFolder, start)
+	cmd := pythonCommand(pythonFolder, start)
 	cmd.Stderr = log.Writer()
 	out, err := cmd.Output()
 	if err != nil {
 		return "", errors.New("could not open the window for choosing a folder. Type the path instead")
 	}
 	return strings.TrimSuffix(string(out), "\n"), nil
+}
+
+// systemTool finds the copy of a program that comes with the system. Homebrew and conda put their
+// own first: a python3 that can't open windows, and a gsettings whose changes GNOME never sees.
+func systemTool(name string) string {
+	if path := "/usr/bin/" + name; unix.Access(path, unix.X_OK) == nil {
+		return path
+	}
+	return name
+}
+
+// pythonCommand runs a script without the libraries and settings the user has for their own Python.
+func pythonCommand(script string, args ...string) *exec.Cmd {
+	return exec.Command(systemTool("python3"), append([]string{"-I", "-c", script}, args...)...)
 }
 
 func startProgram(name string, args ...string) bool {
@@ -314,7 +328,15 @@ func checkSetup(out io.Writer) error {
 	report("pasting", err, "Run voice2text setup, then restart the computer")
 	_, err = gsettings("get", mediaKeys, "custom-keybindings")
 	report("shortcuts", err, `Add shortcuts by hand that run "voice2text record", "cancel" and "history"`)
-	report("windows", exec.Command("python3", "-c", pythonWindow, "--check").Run(), "Install python3-gi and gir1.2-webkit2-4.1. Until then, they open in the browser")
+	python := func(script string) error {
+		out, err := pythonCommand(script, "--check").CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	report("windows", python(pythonWindow), "Install python3-gi and gir1.2-webkit2-4.1. Until then, they open in the browser")
+	report("button on the screen", python(pythonBar), "Install python3-gi and gir1.2-gtk-3.0")
 	eng := newEngine(func() Config { return cfg }, io.Discard)
 	defer eng.Unload()
 	err = eng.Preload()

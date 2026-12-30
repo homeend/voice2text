@@ -20,6 +20,8 @@ GLib.set_prgname("voice2text")
 if not Gtk.init_check(None)[0]:
     print("bar: this desktop doesn't run X programs", file=sys.stderr)
     sys.exit(3)
+if "--check" in sys.argv:
+    sys.exit(0)
 
 MARGIN = 10
 BUTTONS = {

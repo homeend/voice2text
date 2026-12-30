@@ -121,6 +121,34 @@ echo "got $last"
 	}
 }
 
+// TestSystemTools has another Python and gsettings first in the PATH, like with Homebrew or conda.
+func TestSystemTools(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"python3", "gsettings", "only-here"} {
+		if err := os.WriteFile(dir+"/"+name, []byte("#!/bin/sh\necho wrong\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	if got := systemTool("only-here"); got != "only-here" {
+		t.Errorf("a program that the system lacks: %s", got)
+	}
+	for _, name := range []string{"python3", "gsettings"} {
+		if _, err := os.Stat("/usr/bin/" + name); err != nil {
+			t.Logf("no %s here", name)
+		} else if got := systemTool(name); got != "/usr/bin/"+name {
+			t.Errorf("got %s", got)
+		}
+	}
+	if _, err := os.Stat("/usr/bin/python3"); err == nil {
+		t.Setenv("PYTHONHOME", dir) // breaks Python, unless it is ignored
+		out, err := pythonCommand("import sys; print(sys.argv[1])", "right").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != "right" {
+			t.Errorf("python: %s, %v", out, err)
+		}
+	}
+}
+
 func TestGsettingsStrings(t *testing.T) {
 	for _, list := range [][]string{nil, {"/a/"}, {"/a/", `it's a \ "test"`}} {
 		if got := quotedStrings(quoteList(list)); !reflect.DeepEqual(got, list) {

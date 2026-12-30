@@ -213,7 +213,7 @@ const (
 func gsettings(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "gsettings", args...).Output()
+	out, err := exec.CommandContext(ctx, systemTool("gsettings"), args...).Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		err = fmt.Errorf("gsettings %s: %s", args[0], strings.TrimSpace(string(exit.Stderr)))

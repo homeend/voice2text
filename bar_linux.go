@@ -58,7 +58,7 @@ func (b *bar) Update(v barView) {
 }
 
 func (b *bar) start() error { // needs mu
-	cmd := exec.Command("python3", "-c", pythonBar)
+	cmd := pythonCommand(pythonBar)
 	cmd.Stderr = log.Writer()
 	input, err := cmd.StdinPipe()
 	if err != nil {

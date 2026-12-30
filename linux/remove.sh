@@ -3,6 +3,7 @@
 #   bash remove.sh
 # Ubuntu packages that the setup installed stay, because other programs may use them.
 set -uo pipefail
+PATH="/usr/bin:$PATH" # another gsettings, such as conda's, doesn't change GNOME's settings
 
 if [ "$(id -u)" = 0 ]; then
     echo "Run this as yourself, without sudo. It asks for your password when it needs to." >&2
