@@ -12,6 +12,11 @@ main > h2:first-child { margin-top: 0; }
 .choice:last-child, .choice:has(+ [hidden]) { border-radius: 0 0 7px 7px; }
 input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; flex: none; }
 select { width: 260px; }
+/* The web engine on Windows puts its own arrow right at the edge, whatever the padding is. */
+:root:not(.native) select {
+  appearance: none; padding-right: 34px; text-overflow: ellipsis;
+  background: var(--bg) url("arrow.svg") no-repeat right 12px center;
+}
 /* The web engine on Linux cuts off the tick at the edge, and needs more room in a list. */
 .native select { width: 290px; }
 .native :is([type="checkbox"], [type="radio"]) {
